@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { PriceApiService, PriceRating } from './price-api.service';
-import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpResponse } from '@angular/common/http';
 import { SettingsService } from '../settings/settings.service';
 import { IndexedDbService } from '../storage/indexed-db.service';
 import { AuthService } from '../auth/auth.service';
@@ -25,6 +25,7 @@ describe('PriceApiService', () => {
   beforeEach(() => {
     httpMock = {
       post: vi.fn(),
+      get: vi.fn(),
     };
 
     settingsMock = {
@@ -41,10 +42,12 @@ describe('PriceApiService', () => {
     };
 
     const isAuthSignal = signal(false);
+    const isAdminSignal = signal(false);
     const userSignal = signal<any>(null);
 
     authMock = {
       isAuthenticated: isAuthSignal,
+      isAdmin: isAdminSignal,
       currentUser: userSignal,
     };
 
@@ -172,5 +175,93 @@ describe('PriceApiService', () => {
     }
 
     expect(idbMock.put).not.toHaveBeenCalled();
+  });
+
+  it('should reject syncCarrefour for non-admin users without making an HTTP call', async () => {
+    authMock.isAdmin.set(false);
+
+    await expect(firstValueFrom(service.syncCarrefour())).rejects.toThrow('Admin access required.');
+    expect(httpMock.post).not.toHaveBeenCalled();
+  });
+
+  it('should POST custom options to /api/v1/stores/sync/carrefour and map 200 OK to completed mode', async () => {
+    authMock.isAdmin.set(true);
+    const mockResult = {
+      storesDiscovered: 4,
+      storesSynced: 2,
+      productsUpserted: 10,
+      observationsCreated: 20,
+      errors: [],
+      duration: '00:00:03.1000000',
+    };
+    httpMock.post.mockReturnValue(of(new HttpResponse({ status: 200, body: mockResult })));
+
+    const opts = {
+      centerLatitude: -34.5,
+      centerLongitude: -58.5,
+      radiusKm: 20,
+      maxItemsPerCategory: 15,
+      targetCategories: ['frutas-y-verduras'],
+    };
+    const result = await firstValueFrom(service.syncCarrefour(opts));
+
+    expect(result).toEqual({ mode: 'completed', result: mockResult });
+    expect(httpMock.post).toHaveBeenCalledWith(
+      'http://localhost:5000/api/v1/stores/sync/carrefour',
+      opts,
+      { observe: 'response' },
+    );
+  });
+
+  it('should map 202 Accepted from /api/v1/stores/sync/carrefour to queued mode with jobId', async () => {
+    authMock.isAdmin.set(true);
+    httpMock.post.mockReturnValue(
+      of(
+        new HttpResponse({
+          status: 202,
+          body: {
+            jobId: 'job_abc',
+            status: 'Queued',
+            functionName: 'lensclone-carrefour-sync-production',
+            message: 'Carrefour sync queued asynchronously.',
+          },
+        }),
+      ),
+    );
+
+    const result = await firstValueFrom(service.syncCarrefour());
+    expect(result).toEqual({
+      mode: 'queued',
+      jobId: 'job_abc',
+      status: 'Queued',
+      message: 'Carrefour sync queued asynchronously.',
+    });
+  });
+
+  it('should enforce admin guard and fetch job status via getCarrefourSyncJob', async () => {
+    authMock.isAdmin.set(false);
+    await expect(firstValueFrom(service.getCarrefourSyncJob('job_abc'))).rejects.toThrow(
+      'Admin access required.',
+    );
+    expect(httpMock.get).not.toHaveBeenCalled();
+
+    authMock.isAdmin.set(true);
+    const job = {
+      jobId: 'job_abc',
+      status: 'Completed',
+      requestedAt: '2026-12-01T18:00:00Z',
+      storesDiscovered: 3,
+      storesSynced: 2,
+      productsUpserted: 5,
+      observationsCreated: 10,
+      errors: [],
+    };
+    httpMock.get.mockReturnValue(of(job));
+
+    const result = await firstValueFrom(service.getCarrefourSyncJob('job_abc'));
+    expect(result).toEqual(job);
+    expect(httpMock.get).toHaveBeenCalledWith(
+      'http://localhost:5000/api/v1/stores/sync/carrefour/job_abc',
+    );
   });
 });

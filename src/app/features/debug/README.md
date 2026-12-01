@@ -21,3 +21,4 @@ The `Debug` feature provides UI controls and diagnostics panels to visualize int
 - **Isolated Algorithm Micro-benchmarks**:
   - Benchmarks Weighted Levenshtein, DBNet Postprocessor/Contour tracing, CTC Decoder, Line Grouping, and Tensor Buffer Pool in complete isolation with ops/sec throughput.
 - **Interactive Toggles**: Toggles directly mutate the `PipelineService.debugSettings` signal to immediately affect canvas overlays.
+- **Carrefour Data Sync**: Admin-only localized (`en-US`/`es-AR`) sidebar panel with custom latitude, longitude, radius, max-items, and category inputs. Invokes `PriceApiService.syncCarrefour()`, polls `getCarrefourSyncJob()` every 3s on `202 Accepted` async AWS runs until `Completed`/`Failed`, and displays synced counts or error alerts.

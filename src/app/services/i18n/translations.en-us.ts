@@ -263,6 +263,28 @@ export const EN_US_TRANSLATIONS = {
   'location.error.permissionDenied': 'Location permission denied.',
   'location.error.unavailable': 'Location position unavailable.',
   'location.error.timeout': 'Location request timed out.',
+
+  // Debug Carrefour Data Sync
+  'debug.carrefourSync.title': 'Carrefour Data Sync',
+  'debug.carrefourSync.latLabel': 'Latitude',
+  'debug.carrefourSync.lonLabel': 'Longitude',
+  'debug.carrefourSync.radiusLabel': 'Radius (km)',
+  'debug.carrefourSync.maxItemsLabel': 'Max items / category',
+  'debug.carrefourSync.categoriesLabel': 'Categories',
+  'debug.carrefourSync.catMeat': 'Meat & Fish',
+  'debug.carrefourSync.catProduce': 'Produce',
+  'debug.carrefourSync.triggerBtn': 'Sync Carrefour',
+  'debug.carrefourSync.syncingBtn': 'Syncing…',
+  'debug.carrefourSync.statusQueued': 'Queued in background Lambda…',
+  'debug.carrefourSync.statusRunning': 'Running sync in background Lambda…',
+  'debug.carrefourSync.pollTimeout':
+    'Sync is still running in the background. Check CloudWatch logs for final results.',
+  'debug.carrefourSync.storesSynced': 'Stores synced',
+  'debug.carrefourSync.productsUpserted': 'Products upserted',
+  'debug.carrefourSync.observationsCreated': 'Observations created',
+  'debug.carrefourSync.partialErrors': '{count} error(s): {first}',
+  'debug.carrefourSync.errorHttp': 'Sync failed (HTTP {status}).',
+  'debug.carrefourSync.errorGeneric': 'Carrefour sync failed.',
 } as const;
 
 export type TranslationKey = keyof typeof EN_US_TRANSLATIONS;

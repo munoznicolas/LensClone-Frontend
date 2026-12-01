@@ -187,6 +187,140 @@
           }
         </div>
       </section>
+
+      <!-- Carrefour Data Sync (Admin Only) -->
+      <section class="panel carrefour-sync">
+        <div class="panel-header">
+          <h2>{{ i18n.t('debug.carrefourSync.title') }}</h2>
+        </div>
+
+        <div class="sync-options-grid">
+          <label class="sync-field">
+            <span>{{ i18n.t('debug.carrefourSync.latLabel') }}</span>
+            <input
+              type="number"
+              step="0.0001"
+              min="-90"
+              max="90"
+              [value]="syncCenterLatitude()"
+              [disabled]="carrefourSyncing()"
+              (input)="updateNumericSignal(syncCenterLatitude, $event)"
+            />
+          </label>
+          <label class="sync-field">
+            <span>{{ i18n.t('debug.carrefourSync.lonLabel') }}</span>
+            <input
+              type="number"
+              step="0.0001"
+              min="-180"
+              max="180"
+              [value]="syncCenterLongitude()"
+              [disabled]="carrefourSyncing()"
+              (input)="updateNumericSignal(syncCenterLongitude, $event)"
+            />
+          </label>
+          <label class="sync-field">
+            <span>{{ i18n.t('debug.carrefourSync.radiusLabel') }}</span>
+            <input
+              type="number"
+              min="1"
+              max="200"
+              [value]="syncRadiusKm()"
+              [disabled]="carrefourSyncing()"
+              (input)="updateNumericSignal(syncRadiusKm, $event)"
+            />
+          </label>
+          <label class="sync-field">
+            <span>{{ i18n.t('debug.carrefourSync.maxItemsLabel') }}</span>
+            <input
+              type="number"
+              min="1"
+              max="500"
+              [value]="syncMaxItems()"
+              [disabled]="carrefourSyncing()"
+              (input)="updateNumericSignal(syncMaxItems, $event)"
+            />
+          </label>
+        </div>
+
+        <div class="sync-categories">
+          <span class="sync-categories-label">{{ i18n.t('debug.carrefourSync.categoriesLabel') }}</span>
+          <div class="sync-category-checks">
+            <label class="sync-check">
+              <input
+                type="checkbox"
+                [checked]="syncMeat()"
+                [disabled]="carrefourSyncing()"
+                (change)="syncMeat.set(!syncMeat())"
+              />
+              <span>{{ i18n.t('debug.carrefourSync.catMeat') }}</span>
+            </label>
+            <label class="sync-check">
+              <input
+                type="checkbox"
+                [checked]="syncProduce()"
+                [disabled]="carrefourSyncing()"
+                (change)="syncProduce.set(!syncProduce())"
+              />
+              <span>{{ i18n.t('debug.carrefourSync.catProduce') }}</span>
+            </label>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          class="sync-trigger-btn"
+          [disabled]="carrefourSyncing() || !hasSelectedSyncCategory()"
+          (click)="triggerCarrefourSync()"
+        >
+          {{
+            carrefourSyncing()
+              ? i18n.t('debug.carrefourSync.syncingBtn')
+              : i18n.t('debug.carrefourSync.triggerBtn')
+          }}
+        </button>
+
+        @if (carrefourSyncStatus(); as status) {
+          <div class="sync-status" aria-live="polite">
+            {{
+              status === 'Running'
+                ? i18n.t('debug.carrefourSync.statusRunning')
+                : i18n.t('debug.carrefourSync.statusQueued')
+            }}
+          </div>
+        }
+
+        @if (carrefourSyncResult(); as result) {
+          <div class="sync-result" aria-live="polite">
+            <div class="sync-stat-row">
+              <span>{{ i18n.t('debug.carrefourSync.storesSynced') }}</span>
+              <strong>{{ result.storesSynced }} / {{ result.storesDiscovered }}</strong>
+            </div>
+            <div class="sync-stat-row">
+              <span>{{ i18n.t('debug.carrefourSync.productsUpserted') }}</span>
+              <strong>{{ result.productsUpserted }}</strong>
+            </div>
+            <div class="sync-stat-row">
+              <span>{{ i18n.t('debug.carrefourSync.observationsCreated') }}</span>
+              <strong>{{ result.observationsCreated }}</strong>
+            </div>
+            @if (result.errors.length > 0) {
+              <div class="sync-error" role="alert">
+                {{
+                  i18n.t('debug.carrefourSync.partialErrors', {
+                    count: result.errors.length,
+                    first: result.errors[0],
+                  })
+                }}
+              </div>
+            }
+          </div>
+        }
+
+        @if (carrefourSyncError(); as err) {
+          <div class="sync-error" role="alert">{{ err }}</div>
+        }
+      </section>
     </aside>
 
     <!-- Workspace Main Area -->

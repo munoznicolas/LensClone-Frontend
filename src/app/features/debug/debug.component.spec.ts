@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { HttpErrorResponse } from '@angular/common/http';
+import { of, Subject, throwError } from 'rxjs';
 import { DebugComponent } from './debug.component';
 import { PipelineService } from '../../services/pipeline/pipeline.service';
 import { CameraService } from '../../services/camera/camera.service';
@@ -8,6 +10,12 @@ import { AlgorithmMicroBenchmarksService } from '../../services/pipeline/profili
 import { PipelineValidationService } from '../../services/pipeline/validation/pipeline-validation.service';
 import { BaselineManagerService } from '../../services/pipeline/validation/baseline-manager.service';
 import { AuthService } from '../../services/auth/auth.service';
+import {
+  CarrefourSyncJob,
+  CarrefourSyncResponse,
+  CarrefourSyncResult,
+  PriceApiService,
+} from '../../services/backend/price-api.service';
 import { computed, signal } from '@angular/core';
 
 describe('DebugComponent', () => {
@@ -18,6 +26,10 @@ describe('DebugComponent', () => {
   let microbenchMock: any;
   let validatorMock: any;
   let baselineManagerMock: any;
+  let priceApiMock: {
+    syncCarrefour: ReturnType<typeof vi.fn>;
+    getCarrefourSyncJob: ReturnType<typeof vi.fn>;
+  };
   let isAdminSignal: ReturnType<typeof signal<boolean>>;
 
   beforeEach(async () => {
@@ -140,6 +152,11 @@ describe('DebugComponent', () => {
       saveBaseline: vi.fn(),
     };
 
+    priceApiMock = {
+      syncCarrefour: vi.fn(),
+      getCarrefourSyncJob: vi.fn(),
+    };
+
     isAdminSignal = signal(true);
 
     await TestBed.configureTestingModule({
@@ -160,6 +177,7 @@ describe('DebugComponent', () => {
         { provide: AlgorithmMicroBenchmarksService, useValue: microbenchMock },
         { provide: PipelineValidationService, useValue: validatorMock },
         { provide: BaselineManagerService, useValue: baselineManagerMock },
+        { provide: PriceApiService, useValue: priceApiMock },
       ],
     }).compileComponents();
 
@@ -276,5 +294,125 @@ describe('DebugComponent', () => {
 
     const compiled = fixture.nativeElement as HTMLElement;
     expect(compiled.querySelector('.debug-studio')).toBeNull();
+  });
+
+  it('should trigger Carrefour sync with custom options and display result counts for admin users', async () => {
+    const syncResult: CarrefourSyncResult = {
+      storesDiscovered: 6,
+      storesSynced: 4,
+      productsUpserted: 25,
+      observationsCreated: 100,
+      errors: [],
+      duration: '00:00:04.2000000',
+    };
+    priceApiMock.syncCarrefour.mockReturnValue(of({ mode: 'completed', result: syncResult }));
+
+    component.syncCenterLatitude.set(-34.6);
+    component.syncCenterLongitude.set(-58.4);
+    component.syncRadiusKm.set(15);
+    component.syncMaxItems.set(30);
+    component.syncProduce.set(false);
+
+    await component.triggerCarrefourSync();
+    fixture.detectChanges();
+
+    expect(priceApiMock.syncCarrefour).toHaveBeenCalledWith({
+      centerLatitude: -34.6,
+      centerLongitude: -58.4,
+      radiusKm: 15,
+      maxItemsPerCategory: 30,
+      targetCategories: ['carnes-y-pescados'],
+    });
+    const panelText = (fixture.nativeElement as HTMLElement).querySelector('.carrefour-sync')?.textContent;
+    expect(panelText).toContain('4 / 6');
+    expect(panelText).toContain('25');
+    expect(panelText).toContain('100');
+  });
+
+  it('should poll async queued job until Completed and display final counts', async () => {
+    vi.useFakeTimers();
+    try {
+      priceApiMock.syncCarrefour.mockReturnValue(
+        of({
+          mode: 'queued',
+          jobId: 'job_99',
+          status: 'Queued',
+          message: 'Queued',
+        } satisfies CarrefourSyncResponse),
+      );
+      const completedJob: CarrefourSyncJob = {
+        jobId: 'job_99',
+        status: 'Completed',
+        requestedAt: '2026-12-01T18:00:00Z',
+        storesDiscovered: 5,
+        storesSynced: 3,
+        productsUpserted: 14,
+        observationsCreated: 42,
+        errors: [],
+        duration: '00:00:08',
+      };
+      priceApiMock.getCarrefourSyncJob.mockReturnValue(of(completedJob));
+
+      await component.triggerCarrefourSync();
+      expect(component.carrefourSyncStatus()).toBe('Queued');
+      expect(component.carrefourSyncing()).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(3000);
+      fixture.detectChanges();
+
+      expect(priceApiMock.getCarrefourSyncJob).toHaveBeenCalledWith('job_99');
+      expect(component.carrefourSyncing()).toBe(false);
+      expect(component.carrefourSyncStatus()).toBeNull();
+      expect(component.carrefourSyncResult()?.observationsCreated).toBe(42);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('should display an error alert when Carrefour sync fails', async () => {
+    priceApiMock.syncCarrefour.mockReturnValue(
+      throwError(() => new HttpErrorResponse({ status: 504 })),
+    );
+
+    await component.triggerCarrefourSync();
+    fixture.detectChanges();
+
+    const errText = (fixture.nativeElement as HTMLElement).querySelector('.carrefour-sync .sync-error')?.textContent;
+    expect(errText).toContain('HTTP 504');
+  });
+
+  it('should ignore duplicate Carrefour sync triggers while already syncing', async () => {
+    const pending$ = new Subject<CarrefourSyncResponse>();
+    priceApiMock.syncCarrefour.mockReturnValue(pending$.asObservable());
+
+    const first = component.triggerCarrefourSync();
+    const second = component.triggerCarrefourSync();
+
+    expect(priceApiMock.syncCarrefour).toHaveBeenCalledTimes(1);
+    expect(component.carrefourSyncing()).toBe(true);
+
+    pending$.next({
+      mode: 'completed',
+      result: {
+        storesDiscovered: 1,
+        storesSynced: 1,
+        productsUpserted: 1,
+        observationsCreated: 1,
+        errors: [],
+        duration: '00:00:01',
+      },
+    });
+    pending$.complete();
+    await Promise.all([first, second]);
+
+    expect(component.carrefourSyncing()).toBe(false);
+  });
+
+  it('should block triggerCarrefourSync when no category is selected', async () => {
+    component.syncMeat.set(false);
+    component.syncProduce.set(false);
+
+    await component.triggerCarrefourSync();
+    expect(priceApiMock.syncCarrefour).not.toHaveBeenCalled();
   });
 });

@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Observable, catchError, of, firstValueFrom } from 'rxjs';
+import { HttpClient, HttpErrorResponse, HttpResponse } from '@angular/common/http';
+import { Observable, catchError, of, firstValueFrom, throwError, map } from 'rxjs';
 import { SettingsService } from '../settings/settings.service';
 import { GpsCoordinates, ProductOffer } from '../text-detection/types';
 import { IndexedDbService } from '../storage/indexed-db.service';
@@ -38,6 +38,48 @@ export interface QueuedSubmission {
   payload: Record<string, unknown>;
   queuedAt: string;
 }
+
+export interface CarrefourSyncOptionsPayload {
+  centerLatitude?: number;
+  centerLongitude?: number;
+  radiusKm?: number;
+  maxItemsPerCategory?: number;
+  targetCategories?: string[];
+}
+
+export interface CarrefourSyncResult {
+  storesDiscovered: number;
+  storesSynced: number;
+  productsUpserted: number;
+  observationsCreated: number;
+  errors: string[];
+  duration: string;
+}
+
+export interface CarrefourSyncAcceptedResponse {
+  jobId: string;
+  status: string;
+  functionName: string;
+  message: string;
+}
+
+export interface CarrefourSyncJob {
+  jobId: string;
+  status: 'Queued' | 'Running' | 'Completed' | 'Failed';
+  requestedAt: string;
+  completedAt?: string | null;
+  storesDiscovered: number;
+  storesSynced: number;
+  productsUpserted: number;
+  observationsCreated: number;
+  errors: string[];
+  duration?: string | null;
+  errorMessage?: string | null;
+}
+
+export type CarrefourSyncResponse =
+  | { mode: 'completed'; result: CarrefourSyncResult }
+  | { mode: 'queued'; jobId: string; status: string; message: string };
 
 @Injectable({
   providedIn: 'root',
@@ -119,6 +161,59 @@ export class PriceApiService {
         };
       })
     );
+  }
+
+  /**
+   * Trigger Carrefour VTEX grocery sync. Restricted to authenticated admin users.
+   * Returns `mode: 'queued'` (HTTP 202) in AWS async Lambda mode or `mode: 'completed'` (HTTP 200) locally.
+   */
+  syncCarrefour(options?: CarrefourSyncOptionsPayload): Observable<CarrefourSyncResponse> {
+    if (!this.auth.isAdmin()) {
+      return throwError(() => new Error('Admin access required.'));
+    }
+
+    const url = this.resolveBackendEndpoint('/api/v1/stores/sync/carrefour');
+    return this.http
+      .post<CarrefourSyncResult | CarrefourSyncAcceptedResponse>(url, options ?? {}, {
+        observe: 'response',
+      })
+      .pipe(
+        map((res: HttpResponse<CarrefourSyncResult | CarrefourSyncAcceptedResponse>) => {
+          if (res.status === 202 && res.body && 'jobId' in res.body) {
+            return {
+              mode: 'queued' as const,
+              jobId: res.body.jobId,
+              status: res.body.status,
+              message: res.body.message,
+            };
+          }
+          return {
+            mode: 'completed' as const,
+            result: res.body as CarrefourSyncResult,
+          };
+        }),
+      );
+  }
+
+  /**
+   * Poll status of an asynchronous Carrefour sync job. Restricted to authenticated admin users.
+   */
+  getCarrefourSyncJob(jobId: string): Observable<CarrefourSyncJob> {
+    if (!this.auth.isAdmin()) {
+      return throwError(() => new Error('Admin access required.'));
+    }
+
+    const url = this.resolveBackendEndpoint(`/api/v1/stores/sync/carrefour/${encodeURIComponent(jobId)}`);
+    return this.http.get<CarrefourSyncJob>(url);
+  }
+
+  private resolveBackendEndpoint(path: string): string {
+    const apiBase = this.settings.backendApiUrl();
+    const base =
+      typeof window !== 'undefined' && window.location?.origin
+        ? new URL(apiBase, window.location.origin)
+        : new URL(apiBase);
+    return new URL(path, base).toString();
   }
 
   private async enqueueOfflineSubmission(url: string, payload: Record<string, unknown>): Promise<void> {

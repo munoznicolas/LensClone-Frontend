@@ -271,4 +271,26 @@ export const ES_AR_TRANSLATIONS: Record<TranslationKey, string> = {
   'location.error.permissionDenied': 'Permiso de ubicación denegado.',
   'location.error.unavailable': 'La ubicación no está disponible en este momento.',
   'location.error.timeout': 'Se agotó el tiempo de espera para obtener la ubicación.',
+
+  // Debug Carrefour Data Sync
+  'debug.carrefourSync.title': 'Sincronización de Carrefour',
+  'debug.carrefourSync.latLabel': 'Latitud',
+  'debug.carrefourSync.lonLabel': 'Longitud',
+  'debug.carrefourSync.radiusLabel': 'Radio (km)',
+  'debug.carrefourSync.maxItemsLabel': 'Máx. ítems / categoría',
+  'debug.carrefourSync.categoriesLabel': 'Categorías',
+  'debug.carrefourSync.catMeat': 'Carnes y Pescados',
+  'debug.carrefourSync.catProduce': 'Frutas y Verduras',
+  'debug.carrefourSync.triggerBtn': 'Sincronizar Carrefour',
+  'debug.carrefourSync.syncingBtn': 'Sincronizando…',
+  'debug.carrefourSync.statusQueued': 'Encolado en Lambda en segundo plano…',
+  'debug.carrefourSync.statusRunning': 'Ejecutando sincronización en Lambda…',
+  'debug.carrefourSync.pollTimeout':
+    'La sincronización sigue ejecutándose en segundo plano. Revisá CloudWatch para el resultado final.',
+  'debug.carrefourSync.storesSynced': 'Sucursales sincronizadas',
+  'debug.carrefourSync.productsUpserted': 'Productos actualizados',
+  'debug.carrefourSync.observationsCreated': 'Precios registrados',
+  'debug.carrefourSync.partialErrors': '{count} error(es): {first}',
+  'debug.carrefourSync.errorHttp': 'Falló la sincronización (HTTP {status}).',
+  'debug.carrefourSync.errorGeneric': 'Falló la sincronización de Carrefour.',
 };

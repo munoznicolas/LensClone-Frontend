@@ -1,7 +1,15 @@
 import { Component, OnInit, OnDestroy, signal, Optional, inject } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
+import { firstValueFrom } from 'rxjs';
 import { LensComponent } from '../lens/lens.component';
 import { AuthService } from '../../services/auth/auth.service';
+import {
+  CarrefourSyncOptionsPayload,
+  CarrefourSyncResult,
+  PriceApiService,
+} from '../../services/backend/price-api.service';
+import { I18nService } from '../../services/i18n/i18n.service';
 import { PipelineService } from '../../services/pipeline/pipeline.service';
 import { DebugSettings } from './debug-settings';
 import { CropCanvasComponent } from './crop-canvas.component';
@@ -28,6 +36,7 @@ interface DebugControl {
 })
 export class DebugComponent implements OnInit, OnDestroy {
   readonly authService = inject(AuthService);
+  readonly i18n = inject(I18nService);
 
   readonly controls: DebugControl[] = [
     { key: 'boundingBoxes', label: 'Bounding Boxes' },
@@ -57,7 +66,23 @@ export class DebugComponent implements OnInit, OnDestroy {
   readonly isRunningMicroBench = signal<boolean>(false);
   readonly microBenchResults = signal<MicroBenchmarkResult[]>([]);
 
+  // Carrefour sync signals
+  readonly syncCenterLatitude = signal<number>(-34.498361);
+  readonly syncCenterLongitude = signal<number>(-58.497528);
+  readonly syncRadiusKm = signal<number>(50);
+  readonly syncMaxItems = signal<number>(100);
+  readonly syncMeat = signal<boolean>(true);
+  readonly syncProduce = signal<boolean>(true);
+  readonly carrefourSyncing = signal<boolean>(false);
+  readonly carrefourSyncStatus = signal<'Queued' | 'Running' | null>(null);
+  readonly carrefourSyncResult = signal<CarrefourSyncResult | null>(null);
+  readonly carrefourSyncError = signal<string | null>(null);
+
+  private readonly priceApi = inject(PriceApiService, { optional: true });
   private intervalId?: number;
+  private syncPollTimerId?: ReturnType<typeof setInterval>;
+  private readonly syncPollIntervalMs = 3000;
+  private readonly maxSyncPolls = 50;
 
   constructor(
     readonly pipeline: PipelineService,
@@ -86,6 +111,7 @@ export class DebugComponent implements OnInit, OnDestroy {
     if (this.intervalId !== undefined) {
       clearInterval(this.intervalId);
     }
+    this.stopSyncPolling();
   }
 
   toggle(setting: DebugSettingKey): void {
@@ -204,6 +230,141 @@ export class DebugComponent implements OnInit, OnDestroy {
     a.download = `lensclone-ocr-profiling-report-${Date.now()}.json`;
     a.click();
     URL.revokeObjectURL(url);
+  }
+
+  updateNumericSignal(target: ReturnType<typeof signal<number>>, event: Event): void {
+    const val = Number((event.target as HTMLInputElement).value);
+    if (!Number.isNaN(val)) {
+      target.set(val);
+    }
+  }
+
+  hasSelectedSyncCategory(): boolean {
+    return this.syncMeat() || this.syncProduce();
+  }
+
+  async triggerCarrefourSync(): Promise<void> {
+    if (
+      !this.authService.isAdmin() ||
+      !this.priceApi ||
+      this.carrefourSyncing() ||
+      !this.hasSelectedSyncCategory()
+    ) {
+      return;
+    }
+
+    const targetCategories: string[] = [];
+    if (this.syncMeat()) targetCategories.push('carnes-y-pescados');
+    if (this.syncProduce()) targetCategories.push('frutas-y-verduras');
+
+    const options: CarrefourSyncOptionsPayload = {
+      centerLatitude: this.syncCenterLatitude(),
+      centerLongitude: this.syncCenterLongitude(),
+      radiusKm: this.syncRadiusKm(),
+      maxItemsPerCategory: this.syncMaxItems(),
+      targetCategories,
+    };
+
+    this.stopSyncPolling();
+    this.carrefourSyncing.set(true);
+    this.carrefourSyncStatus.set(null);
+    this.carrefourSyncResult.set(null);
+    this.carrefourSyncError.set(null);
+
+    try {
+      const response = await firstValueFrom(this.priceApi.syncCarrefour(options));
+      if (response.mode === 'completed') {
+        this.carrefourSyncResult.set(response.result);
+        this.carrefourSyncing.set(false);
+        return;
+      }
+
+      this.carrefourSyncStatus.set('Queued');
+      this.startSyncPolling(response.jobId);
+    } catch (err: unknown) {
+      const message =
+        err instanceof HttpErrorResponse
+          ? this.i18n.t('debug.carrefourSync.errorHttp', {
+              status: err.status || 'network',
+            })
+          : err instanceof Error
+            ? err.message
+            : this.i18n.t('debug.carrefourSync.errorGeneric');
+      this.carrefourSyncError.set(message);
+      this.carrefourSyncing.set(false);
+    }
+  }
+
+  private startSyncPolling(jobId: string): void {
+    let attempts = 0;
+    const poll = async (): Promise<void> => {
+      if (!this.priceApi) {
+        this.stopSyncPolling();
+        this.carrefourSyncing.set(false);
+        return;
+      }
+
+      attempts++;
+      try {
+        const job = await firstValueFrom(this.priceApi.getCarrefourSyncJob(jobId));
+        if (job.status === 'Completed') {
+          this.carrefourSyncResult.set({
+            storesDiscovered: job.storesDiscovered,
+            storesSynced: job.storesSynced,
+            productsUpserted: job.productsUpserted,
+            observationsCreated: job.observationsCreated,
+            errors: job.errors ?? [],
+            duration: job.duration ?? '',
+          });
+          this.carrefourSyncStatus.set(null);
+          this.stopSyncPolling();
+          this.carrefourSyncing.set(false);
+          return;
+        }
+
+        if (job.status === 'Failed') {
+          this.carrefourSyncError.set(
+            job.errorMessage || this.i18n.t('debug.carrefourSync.errorGeneric'),
+          );
+          this.carrefourSyncStatus.set(null);
+          this.stopSyncPolling();
+          this.carrefourSyncing.set(false);
+          return;
+        }
+
+        this.carrefourSyncStatus.set(job.status === 'Running' ? 'Running' : 'Queued');
+      } catch (err: unknown) {
+        const message =
+          err instanceof HttpErrorResponse
+            ? this.i18n.t('debug.carrefourSync.errorHttp', {
+                status: err.status || 'network',
+              })
+            : this.i18n.t('debug.carrefourSync.errorGeneric');
+        this.carrefourSyncError.set(message);
+        this.carrefourSyncStatus.set(null);
+        this.stopSyncPolling();
+        this.carrefourSyncing.set(false);
+        return;
+      }
+
+      if (attempts >= this.maxSyncPolls) {
+        this.carrefourSyncError.set(this.i18n.t('debug.carrefourSync.pollTimeout'));
+        this.carrefourSyncStatus.set(null);
+        this.stopSyncPolling();
+        this.carrefourSyncing.set(false);
+      }
+    };
+
+    this.syncPollTimerId = setInterval(() => {
+      void poll();
+    }, this.syncPollIntervalMs);
+  }
+
+  private stopSyncPolling(): void {
+    if (this.syncPollTimerId !== undefined) {
+      clearInterval(this.syncPollTimerId);
+      this.syncPollTimerId = undefined;
+    }
   }
 
   getStageKeys(metrics?: Record<string, any>): string[] {
