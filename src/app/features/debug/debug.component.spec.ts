@@ -30,6 +30,8 @@ describe('DebugComponent', () => {
     syncCarrefour: ReturnType<typeof vi.fn>;
     getCarrefourSyncJob: ReturnType<typeof vi.fn>;
     streamCarrefourSyncJob: ReturnType<typeof vi.fn>;
+    getCarrefourSyncConfig: ReturnType<typeof vi.fn>;
+    saveCarrefourSyncConfig: ReturnType<typeof vi.fn>;
   };
   let isAdminSignal: ReturnType<typeof signal<boolean>>;
 
@@ -157,6 +159,15 @@ describe('DebugComponent', () => {
       syncCarrefour: vi.fn(),
       getCarrefourSyncJob: vi.fn(),
       streamCarrefourSyncJob: vi.fn(),
+      getCarrefourSyncConfig: vi.fn().mockReturnValue(
+        of({
+          province: 'CABA',
+          targetItems: ['TOMATE', 'PAPA'],
+          maxResultsPerItem: 5,
+          targetCategories: ['carnes-y-pescados', 'frutas-y-verduras'],
+        }),
+      ),
+      saveCarrefourSyncConfig: vi.fn().mockImplementation((cfg) => of(cfg)),
     };
 
     isAdminSignal = signal(true);
@@ -298,7 +309,7 @@ describe('DebugComponent', () => {
     expect(compiled.querySelector('.debug-studio')).toBeNull();
   });
 
-  it('should trigger Carrefour sync with custom options and display result counts for admin users', async () => {
+  it('should trigger Carrefour sync with selected province and editable target items for admin users', async () => {
     const syncResult: CarrefourSyncResult = {
       storesDiscovered: 6,
       storesSynced: 4,
@@ -309,26 +320,41 @@ describe('DebugComponent', () => {
     };
     priceApiMock.syncCarrefour.mockReturnValue(of({ mode: 'completed', result: syncResult }));
 
-    component.syncCenterLatitude.set(-34.6);
-    component.syncCenterLongitude.set(-58.4);
-    component.syncRadiusKm.set(15);
-    component.syncMaxItems.set(30);
+    component.syncProvince.set('MZA');
+    component.syncMaxResultsPerItem.set(8);
+    component.syncTargetItems.set(['TOMATE', 'ASADO']);
     component.syncProduce.set(false);
 
     await component.triggerCarrefourSync();
     fixture.detectChanges();
 
     expect(priceApiMock.syncCarrefour).toHaveBeenCalledWith({
-      centerLatitude: -34.6,
-      centerLongitude: -58.4,
-      radiusKm: 15,
-      maxItemsPerCategory: 30,
+      province: 'MZA',
+      targetItems: ['TOMATE', 'ASADO'],
+      maxResultsPerItem: 8,
       targetCategories: ['carnes-y-pescados'],
     });
     const panelText = (fixture.nativeElement as HTMLElement).querySelector('.carrefour-sync')?.textContent;
     expect(panelText).toContain('4 / 6');
     expect(panelText).toContain('25');
     expect(panelText).toContain('100');
+  });
+
+  it('should add, remove, and reset editable VTEX target items and persist config', () => {
+    component.syncTargetItems.set(['TOMATE']);
+    component.newSyncItemInput.set('  palta ');
+    component.addSyncTargetItem();
+
+    expect(component.syncTargetItems()).toEqual(['TOMATE', 'PALTA']);
+    expect(component.newSyncItemInput()).toBe('');
+    expect(priceApiMock.saveCarrefourSyncConfig).toHaveBeenCalled();
+
+    component.removeSyncTargetItem('TOMATE');
+    expect(component.syncTargetItems()).toEqual(['PALTA']);
+
+    component.resetSyncTargetItems();
+    expect(component.syncTargetItems()).toContain('TOMATE');
+    expect(component.syncTargetItems()).toContain('MORRON');
   });
 
   it('should stream async queued job stage progress and ETA until Completed and display final counts', async () => {
@@ -436,9 +462,8 @@ describe('DebugComponent', () => {
     expect(component.carrefourSyncing()).toBe(false);
   });
 
-  it('should block triggerCarrefourSync when no category is selected', async () => {
-    component.syncMeat.set(false);
-    component.syncProduce.set(false);
+  it('should block triggerCarrefourSync when target items list is empty', async () => {
+    component.syncTargetItems.set([]);
 
     await component.triggerCarrefourSync();
     expect(priceApiMock.syncCarrefour).not.toHaveBeenCalled();

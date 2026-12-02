@@ -195,52 +195,89 @@
         </div>
 
         <div class="sync-options-grid">
-          <label class="sync-field">
-            <span>{{ i18n.t('debug.carrefourSync.latLabel') }}</span>
-            <input
-              type="number"
-              step="0.0001"
-              min="-90"
-              max="90"
-              [value]="syncCenterLatitude()"
+          <label class="sync-field sync-field-province">
+            <span>{{ i18n.t('debug.carrefourSync.provinceLabel') }}</span>
+            <select
+              [value]="syncProvince()"
               [disabled]="carrefourSyncing()"
-              (input)="updateNumericSignal(syncCenterLatitude, $event)"
-            />
+              (change)="onProvinceChange($event)"
+            >
+              @for (prov of argentinaProvinces; track prov.code) {
+                <option [value]="prov.code" [selected]="prov.code === syncProvince()">
+                  {{ prov.name }}
+                </option>
+              }
+            </select>
           </label>
           <label class="sync-field">
-            <span>{{ i18n.t('debug.carrefourSync.lonLabel') }}</span>
-            <input
-              type="number"
-              step="0.0001"
-              min="-180"
-              max="180"
-              [value]="syncCenterLongitude()"
-              [disabled]="carrefourSyncing()"
-              (input)="updateNumericSignal(syncCenterLongitude, $event)"
-            />
-          </label>
-          <label class="sync-field">
-            <span>{{ i18n.t('debug.carrefourSync.radiusLabel') }}</span>
+            <span>{{ i18n.t('debug.carrefourSync.maxPerItemLabel') }}</span>
             <input
               type="number"
               min="1"
-              max="200"
-              [value]="syncRadiusKm()"
+              max="50"
+              [value]="syncMaxResultsPerItem()"
               [disabled]="carrefourSyncing()"
-              (input)="updateNumericSignal(syncRadiusKm, $event)"
+              (input)="updateNumericSignal(syncMaxResultsPerItem, $event)"
             />
           </label>
-          <label class="sync-field">
-            <span>{{ i18n.t('debug.carrefourSync.maxItemsLabel') }}</span>
+        </div>
+
+        <div class="sync-items-section">
+          <div class="sync-items-header">
+            <span class="sync-categories-label">
+              {{ i18n.t('debug.carrefourSync.targetItemsLabel', { count: syncTargetItems().length }) }}
+            </span>
+            <button
+              type="button"
+              class="sync-reset-btn"
+              [disabled]="carrefourSyncing()"
+              (click)="resetSyncTargetItems()"
+            >
+              {{ i18n.t('debug.carrefourSync.resetItemsBtn') }}
+            </button>
+          </div>
+
+          <div class="sync-item-add-row">
             <input
-              type="number"
-              min="1"
-              max="500"
-              [value]="syncMaxItems()"
+              type="text"
+              class="sync-item-input"
+              [value]="newSyncItemInput()"
               [disabled]="carrefourSyncing()"
-              (input)="updateNumericSignal(syncMaxItems, $event)"
+              [placeholder]="i18n.t('debug.carrefourSync.addItemPlaceholder')"
+              (input)="onNewSyncItemInput($event)"
+              (keydown.enter)="$event.preventDefault(); addSyncTargetItem()"
             />
-          </label>
+            <button
+              type="button"
+              class="sync-add-btn"
+              [disabled]="carrefourSyncing() || !newSyncItemInput().trim()"
+              (click)="addSyncTargetItem()"
+            >
+              {{ i18n.t('debug.carrefourSync.addItemBtn') }}
+            </button>
+          </div>
+
+          @if (syncTargetItems().length > 0) {
+            <div class="sync-item-chips">
+              @for (item of syncTargetItems(); track item) {
+                <span class="sync-item-chip">
+                  <span>{{ item }}</span>
+                  <button
+                    type="button"
+                    class="sync-chip-remove"
+                    [disabled]="carrefourSyncing()"
+                    [attr.aria-label]="i18n.t('debug.carrefourSync.removeItemTitle', { item })"
+                    [attr.title]="i18n.t('debug.carrefourSync.removeItemTitle', { item })"
+                    (click)="removeSyncTargetItem(item)"
+                  >
+                    ×
+                  </button>
+                </span>
+              }
+            </div>
+          } @else {
+            <p class="sync-empty-items">{{ i18n.t('debug.carrefourSync.emptyItemsHint') }}</p>
+          }
         </div>
 
         <div class="sync-categories">
@@ -270,7 +307,7 @@
         <button
           type="button"
           class="sync-trigger-btn"
-          [disabled]="carrefourSyncing() || !hasSelectedSyncCategory()"
+          [disabled]="carrefourSyncing() || !hasTargetSyncItems()"
           (click)="triggerCarrefourSync()"
         >
           {{

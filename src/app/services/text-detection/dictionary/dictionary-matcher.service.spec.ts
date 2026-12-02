@@ -53,6 +53,24 @@ describe('DictionaryMatcherService', () => {
     expect(state.detections[1].price).toBe('$1500');
   });
 
+  it('should match runtime additional products registered via setAdditionalProducts', () => {
+    service.setAdditionalProducts(['PALTA', 'ASADO']);
+
+    const state: PipelineState = {
+      detections: [
+        {
+          boundingBoxScore: 0.9,
+          boundingBox: { x: 0, y: 0, width: 10, height: 10 },
+          rawText: 'PALTAS',
+        },
+      ],
+      processingTimeMs: 0,
+    };
+
+    service.execute(state);
+    expect(state.detections[0].canonicalText).toBe('PALTA');
+  });
+
   it('should parse concatenated rawText like TOMATE2K6$3000, TOMATE2KG$3000, and 1K6$1500 correctly', () => {
     const state: PipelineState = {
       detections: [

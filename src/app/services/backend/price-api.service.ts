@@ -40,11 +40,17 @@ export interface QueuedSubmission {
 }
 
 export interface CarrefourSyncOptionsPayload {
-  centerLatitude?: number;
-  centerLongitude?: number;
-  radiusKm?: number;
-  maxItemsPerCategory?: number;
+  province?: string;
+  targetItems?: string[];
+  maxResultsPerItem?: number;
   targetCategories?: string[];
+}
+
+export interface CarrefourSyncConfig {
+  province: string;
+  targetItems: string[];
+  maxResultsPerItem: number;
+  targetCategories: string[];
 }
 
 export interface CarrefourSyncResult {
@@ -177,6 +183,30 @@ export class PriceApiService {
         };
       })
     );
+  }
+
+  /**
+   * Load persisted Carrefour sync configuration (province, target items, categories). Restricted to admins.
+   */
+  getCarrefourSyncConfig(): Observable<CarrefourSyncConfig> {
+    if (!this.auth.isAdmin()) {
+      return throwError(() => new Error('Admin access required.'));
+    }
+
+    const url = this.resolveBackendEndpoint('/api/v1/stores/sync/carrefour/config');
+    return this.http.get<CarrefourSyncConfig>(url);
+  }
+
+  /**
+   * Save persisted Carrefour sync configuration (province, target items, categories). Restricted to admins.
+   */
+  saveCarrefourSyncConfig(config: CarrefourSyncOptionsPayload): Observable<CarrefourSyncConfig> {
+    if (!this.auth.isAdmin()) {
+      return throwError(() => new Error('Admin access required.'));
+    }
+
+    const url = this.resolveBackendEndpoint('/api/v1/stores/sync/carrefour/config');
+    return this.http.put<CarrefourSyncConfig>(url, config);
   }
 
   /**

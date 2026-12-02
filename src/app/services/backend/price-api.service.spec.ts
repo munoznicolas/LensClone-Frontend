@@ -26,6 +26,7 @@ describe('PriceApiService', () => {
     httpMock = {
       post: vi.fn(),
       get: vi.fn(),
+      put: vi.fn(),
     };
 
     settingsMock = {
@@ -198,10 +199,9 @@ describe('PriceApiService', () => {
     httpMock.post.mockReturnValue(of(new HttpResponse({ status: 200, body: mockResult })));
 
     const opts = {
-      centerLatitude: -34.5,
-      centerLongitude: -58.5,
-      radiusKm: 20,
-      maxItemsPerCategory: 15,
+      province: 'MZA',
+      targetItems: ['TOMATE', 'PAPA'],
+      maxResultsPerItem: 5,
       targetCategories: ['frutas-y-verduras'],
     };
     const result = await firstValueFrom(service.syncCarrefour(opts));
@@ -212,6 +212,30 @@ describe('PriceApiService', () => {
       opts,
       { observe: 'response' },
     );
+  });
+
+  it('should enforce admin guard and get/save Carrefour sync config', async () => {
+    authMock.isAdmin.set(false);
+    await expect(firstValueFrom(service.getCarrefourSyncConfig())).rejects.toThrow('Admin access required.');
+    await expect(firstValueFrom(service.saveCarrefourSyncConfig({ province: 'CABA' }))).rejects.toThrow(
+      'Admin access required.',
+    );
+
+    authMock.isAdmin.set(true);
+    const cfg = {
+      province: 'CBA',
+      targetItems: ['TOMATE', 'ASADO'],
+      maxResultsPerItem: 6,
+      targetCategories: ['frutas-y-verduras'],
+    };
+    httpMock.get.mockReturnValue(of(cfg));
+    httpMock.put.mockReturnValue(of(cfg));
+
+    expect(await firstValueFrom(service.getCarrefourSyncConfig())).toEqual(cfg);
+    expect(httpMock.get).toHaveBeenCalledWith('http://localhost:5000/api/v1/stores/sync/carrefour/config');
+
+    expect(await firstValueFrom(service.saveCarrefourSyncConfig(cfg))).toEqual(cfg);
+    expect(httpMock.put).toHaveBeenCalledWith('http://localhost:5000/api/v1/stores/sync/carrefour/config', cfg);
   });
 
   it('should map 202 Accepted from /api/v1/stores/sync/carrefour to queued mode with jobId', async () => {

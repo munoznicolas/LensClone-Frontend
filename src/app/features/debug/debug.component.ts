@@ -5,11 +5,19 @@ import { firstValueFrom, Subscription } from 'rxjs';
 import { LensComponent } from '../lens/lens.component';
 import { AuthService } from '../../services/auth/auth.service';
 import {
+  ARGENTINA_PROVINCES,
+  DEFAULT_ARGENTINA_PROVINCE,
+} from '../../services/backend/argentina-provinces';
+import {
   CarrefourSyncJob,
   CarrefourSyncOptionsPayload,
   CarrefourSyncResult,
   PriceApiService,
 } from '../../services/backend/price-api.service';
+import {
+  DEFAULT_GROCERY_WORDS,
+  DictionaryMatcherService,
+} from '../../services/text-detection/dictionary/dictionary-matcher.service';
 import { I18nService } from '../../services/i18n/i18n.service';
 import { PipelineService } from '../../services/pipeline/pipeline.service';
 import { DebugSettings } from './debug-settings';
@@ -68,10 +76,11 @@ export class DebugComponent implements OnInit, OnDestroy {
   readonly microBenchResults = signal<MicroBenchmarkResult[]>([]);
 
   // Carrefour sync signals
-  readonly syncCenterLatitude = signal<number>(-34.498361);
-  readonly syncCenterLongitude = signal<number>(-58.497528);
-  readonly syncRadiusKm = signal<number>(50);
-  readonly syncMaxItems = signal<number>(100);
+  readonly argentinaProvinces = ARGENTINA_PROVINCES;
+  readonly syncProvince = signal<string>(DEFAULT_ARGENTINA_PROVINCE);
+  readonly syncMaxResultsPerItem = signal<number>(5);
+  readonly syncTargetItems = signal<string[]>([...DEFAULT_GROCERY_WORDS]);
+  readonly newSyncItemInput = signal<string>('');
   readonly syncMeat = signal<boolean>(true);
   readonly syncProduce = signal<boolean>(true);
   readonly carrefourSyncing = signal<boolean>(false);
@@ -80,6 +89,7 @@ export class DebugComponent implements OnInit, OnDestroy {
   readonly carrefourSyncError = signal<string | null>(null);
 
   private readonly priceApi = inject(PriceApiService, { optional: true });
+  private readonly dictionaryMatcher = inject(DictionaryMatcherService, { optional: true });
   private intervalId?: number;
   private syncStreamSub?: Subscription;
 
@@ -104,6 +114,7 @@ export class DebugComponent implements OnInit, OnDestroy {
       const base = await this.baselineManager.getBaseline();
       this.activeBaseline.set(base);
     }
+    await this.loadCarrefourSyncConfig();
   }
 
   ngOnDestroy(): void {
@@ -238,8 +249,110 @@ export class DebugComponent implements OnInit, OnDestroy {
     }
   }
 
-  hasSelectedSyncCategory(): boolean {
-    return this.syncMeat() || this.syncProduce();
+  onProvinceChange(event: Event): void {
+    const province = (event.target as HTMLSelectElement).value;
+    if (province) {
+      this.syncProvince.set(province);
+      this.persistCarrefourSyncConfig();
+    }
+  }
+
+  onNewSyncItemInput(event: Event): void {
+    this.newSyncItemInput.set((event.target as HTMLInputElement).value);
+  }
+
+  addSyncTargetItem(): void {
+    const raw = this.newSyncItemInput().trim().toUpperCase();
+    if (!raw) return;
+
+    const current = this.syncTargetItems();
+    if (!current.includes(raw)) {
+      const updated = [...current, raw];
+      this.syncTargetItems.set(updated);
+      this.dictionaryMatcher?.setAdditionalProducts(updated);
+      this.persistCarrefourSyncConfig();
+    }
+    this.newSyncItemInput.set('');
+  }
+
+  removeSyncTargetItem(item: string): void {
+    const updated = this.syncTargetItems().filter((entry) => entry !== item);
+    this.syncTargetItems.set(updated);
+    this.dictionaryMatcher?.setAdditionalProducts(updated);
+    if (updated.length > 0) {
+      this.persistCarrefourSyncConfig();
+    }
+  }
+
+  resetSyncTargetItems(): void {
+    const defaults = [...DEFAULT_GROCERY_WORDS];
+    this.syncTargetItems.set(defaults);
+    this.dictionaryMatcher?.setAdditionalProducts(defaults);
+    this.persistCarrefourSyncConfig();
+  }
+
+  hasTargetSyncItems(): boolean {
+    return this.syncTargetItems().length > 0;
+  }
+
+  private buildCarrefourSyncOptions(): CarrefourSyncOptionsPayload {
+    const targetCategories: string[] = [];
+    if (this.syncMeat()) targetCategories.push('carnes-y-pescados');
+    if (this.syncProduce()) targetCategories.push('frutas-y-verduras');
+
+    return {
+      province: this.syncProvince(),
+      targetItems: [...this.syncTargetItems()],
+      maxResultsPerItem: Math.max(1, Math.min(50, Math.round(this.syncMaxResultsPerItem()))),
+      targetCategories,
+    };
+  }
+
+  private async loadCarrefourSyncConfig(): Promise<void> {
+    if (!this.priceApi || typeof this.priceApi.getCarrefourSyncConfig !== 'function') {
+      return;
+    }
+
+    try {
+      const config = await firstValueFrom(this.priceApi.getCarrefourSyncConfig());
+      if (config.province) {
+        this.syncProvince.set(config.province);
+      }
+      if (Array.isArray(config.targetItems) && config.targetItems.length > 0) {
+        const normalized = config.targetItems
+          .map((item) => item.trim().toUpperCase())
+          .filter((item) => item.length > 0);
+        if (normalized.length > 0) {
+          this.syncTargetItems.set(normalized);
+          this.dictionaryMatcher?.setAdditionalProducts(normalized);
+        }
+      }
+      if (typeof config.maxResultsPerItem === 'number' && config.maxResultsPerItem >= 1) {
+        this.syncMaxResultsPerItem.set(config.maxResultsPerItem);
+      }
+      if (Array.isArray(config.targetCategories)) {
+        this.syncMeat.set(config.targetCategories.includes('carnes-y-pescados'));
+        this.syncProduce.set(config.targetCategories.includes('frutas-y-verduras'));
+      }
+    } catch {
+      // Keep local dictionary defaults if backend config cannot be fetched
+    }
+  }
+
+  private persistCarrefourSyncConfig(): void {
+    if (
+      !this.authService.isAdmin() ||
+      !this.priceApi ||
+      typeof this.priceApi.saveCarrefourSyncConfig !== 'function' ||
+      !this.hasTargetSyncItems()
+    ) {
+      return;
+    }
+
+    const options = this.buildCarrefourSyncOptions();
+    void firstValueFrom(this.priceApi.saveCarrefourSyncConfig(options)).catch(() => {
+      // Non-blocking persistence; sync still sends the current list explicitly
+    });
   }
 
   async triggerCarrefourSync(): Promise<void> {
@@ -247,22 +360,13 @@ export class DebugComponent implements OnInit, OnDestroy {
       !this.authService.isAdmin() ||
       !this.priceApi ||
       this.carrefourSyncing() ||
-      !this.hasSelectedSyncCategory()
+      !this.hasTargetSyncItems()
     ) {
       return;
     }
 
-    const targetCategories: string[] = [];
-    if (this.syncMeat()) targetCategories.push('carnes-y-pescados');
-    if (this.syncProduce()) targetCategories.push('frutas-y-verduras');
-
-    const options: CarrefourSyncOptionsPayload = {
-      centerLatitude: this.syncCenterLatitude(),
-      centerLongitude: this.syncCenterLongitude(),
-      radiusKm: this.syncRadiusKm(),
-      maxItemsPerCategory: this.syncMaxItems(),
-      targetCategories,
-    };
+    const options = this.buildCarrefourSyncOptions();
+    this.persistCarrefourSyncConfig();
 
     this.stopSyncStream();
     this.carrefourSyncing.set(true);
@@ -284,7 +388,7 @@ export class DebugComponent implements OnInit, OnDestroy {
         stage: 'Queued',
         progressPercent: 0,
         progressVersion: 0,
-        totalCategories: targetCategories.length,
+        totalCategories: options.targetItems?.length ?? 0,
         completedCategories: 0,
         estimatedRemainingSeconds: null,
         requestedAt: new Date().toISOString(),

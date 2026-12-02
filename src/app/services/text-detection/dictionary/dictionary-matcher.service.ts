@@ -20,13 +20,40 @@ export interface QuantityDictionaryEntry {
   aliases: string[];
 }
 
+export const DEFAULT_GROCERY_WORDS: readonly string[] = Object.keys(productsDictionary);
+
 @Injectable({
   providedIn: 'root',
 })
 export class DictionaryMatcherService implements PipelineStage {
   readonly name = 'dictionary';
+  private additionalProducts: Record<string, string[]> = {};
 
   constructor(private readonly levenshtein: WeightedLevenshteinService) {}
+
+  /**
+   * Registers extra canonical grocery words (e.g. from the admin-editable VTEX sync list)
+   * so the live OCR pipeline can infer them alongside the built-in dictionary.
+   */
+  setAdditionalProducts(words: readonly string[]): void {
+    const next: Record<string, string[]> = {};
+    for (const raw of words) {
+      const canonical = this.normalize(raw);
+      if (canonical.length < 2 || canonical in productsDictionary) {
+        continue;
+      }
+      const plural = canonical.endsWith('S') ? canonical : `${canonical}S`;
+      next[canonical] = canonical === plural ? [canonical] : [canonical, plural];
+    }
+    this.additionalProducts = next;
+  }
+
+  getActiveProductDictionary(): Record<string, string[]> {
+    return {
+      ...productsDictionary,
+      ...this.additionalProducts,
+    };
+  }
 
   execute(state: PipelineState): void {
     const config = state.config?.dictionary ?? DEFAULT_PIPELINE_CONFIG.dictionary;
@@ -126,7 +153,7 @@ export class DictionaryMatcherService implements PipelineStage {
     let bestCanonical: string | undefined;
     let bestScore = 0;
 
-    for (const [canonical, aliases] of Object.entries(productsDictionary)) {
+    for (const [canonical, aliases] of Object.entries(this.getActiveProductDictionary())) {
       for (const alias of aliases) {
         const normAlias = this.normalize(alias);
         if (normalizedText.includes(normAlias) || normAlias.includes(normalizedText)) {
