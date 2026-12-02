@@ -215,6 +215,15 @@ export class PriceHeatmapComponent implements AfterViewInit, OnDestroy {
     return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
   }
 
+  private escapeHtml(value: string): string {
+    return value
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;')
+      .replaceAll("'", '&#39;');
+  }
+
   private renderUserLocationAndRadius(lat: number, lng: number, radiusKm: number): void {
     this.userRadiusGroup.clearLayers();
     const brandColor = this.cssVar('--color-brand', '#2e6f40');
@@ -271,15 +280,16 @@ export class PriceHeatmapComponent implements AfterViewInit, OnDestroy {
           ? this.i18n.t('heatmap.card.cheaper', { pct: summary.savingsPercentage })
           : this.i18n.t('heatmap.card.higher', { pct: Math.abs(summary.savingsPercentage) });
 
+      const storeLabel = this.escapeHtml(summary.storeName);
+
       const icon = L.divIcon({
         className: 'store-pin-wrapper',
         html: `
-          <div class="store-pin-badge ${summary.status} ${isSelected ? 'selected' : ''}" style="background-color: ${color}">
-            <span class="store-code">${summary.storeId.toUpperCase()}</span>
-          </div>
+          <div class="store-pin-badge ${summary.status} ${isSelected ? 'selected' : ''}" style="background-color: ${color}"></div>
+          <span class="store-pin-label">${storeLabel}</span>
         `,
-        iconSize: [30, 30],
-        iconAnchor: [15, 15],
+        iconSize: [28, 28],
+        iconAnchor: [14, 14],
       });
 
       const marker = L.marker([summary.lat, summary.lng], { icon });

@@ -26,6 +26,10 @@
   --color-hud-text: #faf6ee;
   --color-hud-accent: #4caf50;
 
+  /* Map Markers */
+  --color-map-label: #000000;
+  --color-map-label-halo: rgba(255, 255, 255, 0.9);
+
   /* Typography */
   --font-display: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
   --font-sans: 'Inter', system-ui, -apple-system, sans-serif;

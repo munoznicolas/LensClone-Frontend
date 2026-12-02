@@ -98,4 +98,40 @@ describe('PriceHeatmapComponent', () => {
     expect(best?.storeName).toBe('Live Store');
     expect(best?.status).toBe('best');
   });
+
+  it('should render store names instead of UUIDs in map marker labels', () => {
+    coordsSignal.set({
+      latitude: -34.5,
+      longitude: -58.5,
+      isApproximate: true,
+      accuracyMode: 'approximate',
+    });
+    fixture.detectChanges();
+
+    const uuid = '84e0970b-15a5-411a-a397-3267ab774eeb';
+    const req = httpMock.expectOne((r) => r.url.includes('/api/v1/stores/heatmap'));
+    req.flush([
+      {
+        storeId: uuid,
+        storeName: 'Carrefour Express Olivos & Co',
+        chain: 'Carrefour',
+        address: 'Av. Maipú 2345, Olivos',
+        lat: -34.505,
+        lng: -58.488,
+        estimatedBasketTotal: 10000,
+        averageItemPrice: 2500,
+        savingsPercentage: 0,
+        priceIndexScore: 0.43,
+        status: 'average',
+        itemCount: 12,
+      },
+    ]);
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const label = el.querySelector('.store-pin-label');
+    expect(label).not.toBeNull();
+    expect(label?.textContent).toBe('Carrefour Express Olivos & Co');
+    expect(el.textContent?.toUpperCase()).not.toContain(uuid.toUpperCase());
+  });
 });
