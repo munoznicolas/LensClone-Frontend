@@ -280,13 +280,35 @@
           }}
         </button>
 
-        @if (carrefourSyncStatus(); as status) {
-          <div class="sync-status" aria-live="polite">
-            {{
-              status === 'Running'
-                ? i18n.t('debug.carrefourSync.statusRunning')
-                : i18n.t('debug.carrefourSync.statusQueued')
-            }}
+        @if (carrefourSyncJob(); as job) {
+          <div class="sync-status sync-progress-card" aria-live="polite">
+            <div class="sync-progress-header">
+              <span class="sync-stage-label">{{ getSyncStageLabel(job) }}</span>
+              <strong class="sync-percent">{{ job.progressPercent ?? 0 }}%</strong>
+            </div>
+            <div
+              class="progress-bar"
+              role="progressbar"
+              [attr.aria-valuenow]="job.progressPercent ?? 0"
+              aria-valuemin="0"
+              aria-valuemax="100"
+            >
+              <div
+                class="progress-fill sync-progress-fill"
+                [style.width.%]="job.progressPercent ?? 0"
+              ></div>
+            </div>
+            <div class="sync-progress-meta">
+              <span>
+                {{ i18n.t('debug.carrefourSync.etaLabel') }}:
+                <strong>{{ formatSyncEta(job.estimatedRemainingSeconds) }}</strong>
+              </span>
+              @if (job.storesDiscovered > 0 || job.productsUpserted > 0) {
+                <span>
+                  {{ job.storesSynced }}/{{ job.storesDiscovered }} · {{ job.productsUpserted }}
+                </span>
+              }
+            </div>
           </div>
         }
 

@@ -1096,6 +1096,53 @@
   color: var(--color-text);
 }
 
+.sync-progress-card {
+  margin-top: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.6rem 0.65rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-elevated);
+  font-size: 0.78rem;
+  color: var(--color-text-muted);
+}
+
+.sync-progress-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.sync-stage-label {
+  color: var(--color-text);
+  font-weight: 500;
+}
+
+.sync-percent {
+  color: var(--color-brand);
+  font-variant-numeric: tabular-nums;
+}
+
+.sync-progress-fill {
+  background: var(--color-brand);
+  transition: width 0.25s ease;
+}
+
+.sync-progress-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.72rem;
+}
+
+.sync-progress-meta strong {
+  color: var(--color-text);
+}
+
 .sync-error {
   margin-top: 0.5rem;
   font-size: 0.8rem;

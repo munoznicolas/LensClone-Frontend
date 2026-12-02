@@ -49,6 +49,7 @@ describe('PriceApiService', () => {
       isAuthenticated: isAuthSignal,
       isAdmin: isAdminSignal,
       currentUser: userSignal,
+      getIdToken: vi.fn().mockReturnValue('mock_google_id_token'),
     };
 
     TestBed.configureTestingModule({
@@ -263,5 +264,95 @@ describe('PriceApiService', () => {
     expect(httpMock.get).toHaveBeenCalledWith(
       'http://localhost:5000/api/v1/stores/sync/carrefour/job_abc',
     );
+  });
+
+  it('should enforce admin guard and stream SSE progress, reconnect, and completion via streamCarrefourSyncJob', async () => {
+    authMock.isAdmin.set(false);
+    await expect(firstValueFrom(service.streamCarrefourSyncJob('job_sse'))).rejects.toThrow(
+      'Admin access required.',
+    );
+
+    authMock.isAdmin.set(true);
+    const encoder = new TextEncoder();
+    const makeStream = (chunks: string[]) =>
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          for (const chunk of chunks) {
+            controller.enqueue(encoder.encode(chunk));
+          }
+          controller.close();
+        },
+      });
+
+    const progressJob = {
+      jobId: 'job_sse',
+      status: 'Running',
+      stage: 'SyncingCategories',
+      currentCategory: 'carnes-y-pescados',
+      completedCategories: 0,
+      totalCategories: 2,
+      progressPercent: 45,
+      progressVersion: 2,
+      estimatedRemainingSeconds: 18,
+      requestedAt: '2026-12-02T13:00:00Z',
+      storesDiscovered: 5,
+      storesSynced: 3,
+      productsUpserted: 20,
+      observationsCreated: 60,
+      errors: [],
+    };
+    const completedJob = {
+      ...progressJob,
+      status: 'Completed',
+      stage: 'Completed',
+      progressPercent: 100,
+      progressVersion: 3,
+      estimatedRemainingSeconds: 0,
+    };
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          makeStream([
+            `: keepalive\n\nid: 2\nevent: progress\ndata: ${JSON.stringify(progressJob)}\n\n`,
+            `id: 2\nevent: reconnect\ndata: {"lastVersion":2}\n\n`,
+          ]),
+          { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          makeStream([
+            `id: 3\nevent: completed\ndata: ${JSON.stringify(completedJob)}\n\n`,
+          ]),
+          { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
+        ),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    try {
+      const received: unknown[] = [];
+      await new Promise<void>((resolve, reject) => {
+        service.streamCarrefourSyncJob('job_sse').subscribe({
+          next: (val) => received.push(val),
+          error: reject,
+          complete: resolve,
+        });
+      });
+
+      expect(received).toEqual([progressJob, completedJob]);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(fetchMock.mock.calls[0][0]).toBe(
+        'http://localhost:5000/api/v1/stores/sync/carrefour/job_sse/stream',
+      );
+      expect(fetchMock.mock.calls[0][1].headers['Authorization']).toBe('Bearer mock_google_id_token');
+      expect(fetchMock.mock.calls[1][0]).toBe(
+        'http://localhost:5000/api/v1/stores/sync/carrefour/job_sse/stream',
+      );
+      expect(fetchMock.mock.calls[1][1].headers['Last-Event-ID']).toBe('2');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

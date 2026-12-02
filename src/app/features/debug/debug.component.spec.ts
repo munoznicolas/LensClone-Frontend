@@ -29,6 +29,7 @@ describe('DebugComponent', () => {
   let priceApiMock: {
     syncCarrefour: ReturnType<typeof vi.fn>;
     getCarrefourSyncJob: ReturnType<typeof vi.fn>;
+    streamCarrefourSyncJob: ReturnType<typeof vi.fn>;
   };
   let isAdminSignal: ReturnType<typeof signal<boolean>>;
 
@@ -155,6 +156,7 @@ describe('DebugComponent', () => {
     priceApiMock = {
       syncCarrefour: vi.fn(),
       getCarrefourSyncJob: vi.fn(),
+      streamCarrefourSyncJob: vi.fn(),
     };
 
     isAdminSignal = signal(true);
@@ -329,44 +331,70 @@ describe('DebugComponent', () => {
     expect(panelText).toContain('100');
   });
 
-  it('should poll async queued job until Completed and display final counts', async () => {
-    vi.useFakeTimers();
-    try {
-      priceApiMock.syncCarrefour.mockReturnValue(
-        of({
-          mode: 'queued',
-          jobId: 'job_99',
-          status: 'Queued',
-          message: 'Queued',
-        } satisfies CarrefourSyncResponse),
-      );
-      const completedJob: CarrefourSyncJob = {
+  it('should stream async queued job stage progress and ETA until Completed and display final counts', async () => {
+    const stream$ = new Subject<CarrefourSyncJob>();
+    priceApiMock.syncCarrefour.mockReturnValue(
+      of({
+        mode: 'queued',
         jobId: 'job_99',
-        status: 'Completed',
-        requestedAt: '2026-12-01T18:00:00Z',
-        storesDiscovered: 5,
-        storesSynced: 3,
-        productsUpserted: 14,
-        observationsCreated: 42,
-        errors: [],
-        duration: '00:00:08',
-      };
-      priceApiMock.getCarrefourSyncJob.mockReturnValue(of(completedJob));
+        status: 'Queued',
+        message: 'Queued',
+      } satisfies CarrefourSyncResponse),
+    );
+    priceApiMock.streamCarrefourSyncJob.mockReturnValue(stream$.asObservable());
 
-      await component.triggerCarrefourSync();
-      expect(component.carrefourSyncStatus()).toBe('Queued');
-      expect(component.carrefourSyncing()).toBe(true);
+    await component.triggerCarrefourSync();
+    fixture.detectChanges();
 
-      await vi.advanceTimersByTimeAsync(3000);
-      fixture.detectChanges();
+    expect(priceApiMock.streamCarrefourSyncJob).toHaveBeenCalledWith('job_99');
+    expect(component.carrefourSyncJob()?.status).toBe('Queued');
+    expect(component.carrefourSyncing()).toBe(true);
 
-      expect(priceApiMock.getCarrefourSyncJob).toHaveBeenCalledWith('job_99');
-      expect(component.carrefourSyncing()).toBe(false);
-      expect(component.carrefourSyncStatus()).toBeNull();
-      expect(component.carrefourSyncResult()?.observationsCreated).toBe(42);
-    } finally {
-      vi.useRealTimers();
-    }
+    stream$.next({
+      jobId: 'job_99',
+      status: 'Running',
+      stage: 'SyncingCategories',
+      currentCategory: 'carnes-y-pescados',
+      completedCategories: 0,
+      totalCategories: 2,
+      progressPercent: 52,
+      progressVersion: 3,
+      estimatedRemainingSeconds: 75,
+      requestedAt: '2026-12-01T18:00:00Z',
+      storesDiscovered: 5,
+      storesSynced: 3,
+      productsUpserted: 10,
+      observationsCreated: 30,
+      errors: [],
+    });
+    fixture.detectChanges();
+
+    const progressPanel = (fixture.nativeElement as HTMLElement).querySelector('.sync-progress-card')?.textContent ?? '';
+    expect(component.carrefourSyncJob()?.status).toBe('Running');
+    expect(progressPanel).toContain('52%');
+    expect(progressPanel).toContain('~1 m 15 s');
+
+    stream$.next({
+      jobId: 'job_99',
+      status: 'Completed',
+      stage: 'Completed',
+      progressPercent: 100,
+      progressVersion: 4,
+      estimatedRemainingSeconds: 0,
+      requestedAt: '2026-12-01T18:00:00Z',
+      storesDiscovered: 5,
+      storesSynced: 3,
+      productsUpserted: 14,
+      observationsCreated: 42,
+      errors: [],
+      duration: '00:00:08',
+    });
+    stream$.complete();
+    fixture.detectChanges();
+
+    expect(component.carrefourSyncing()).toBe(false);
+    expect(component.carrefourSyncJob()).toBeNull();
+    expect(component.carrefourSyncResult()?.observationsCreated).toBe(42);
   });
 
   it('should display an error alert when Carrefour sync fails', async () => {

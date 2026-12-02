@@ -63,10 +63,26 @@ export interface CarrefourSyncAcceptedResponse {
   message: string;
 }
 
+export type CarrefourSyncStage =
+  | 'Queued'
+  | 'DiscoveringStores'
+  | 'SavingStores'
+  | 'SyncingCategories'
+  | 'Completed'
+  | 'Failed';
+
 export interface CarrefourSyncJob {
   jobId: string;
   status: 'Queued' | 'Running' | 'Completed' | 'Failed';
+  stage?: CarrefourSyncStage | string;
+  currentCategory?: string | null;
+  completedCategories?: number;
+  totalCategories?: number;
+  progressPercent?: number;
+  progressVersion?: number;
+  estimatedRemainingSeconds?: number | null;
   requestedAt: string;
+  startedAt?: string | null;
   completedAt?: string | null;
   storesDiscovered: number;
   storesSynced: number;
@@ -205,6 +221,228 @@ export class PriceApiService {
 
     const url = this.resolveBackendEndpoint(`/api/v1/stores/sync/carrefour/${encodeURIComponent(jobId)}`);
     return this.http.get<CarrefourSyncJob>(url);
+  }
+
+  /**
+   * Stream real-time stage, progress, and ETA updates for a Carrefour sync job via Server-Sent Events.
+   * Uses fetch() + ReadableStream so the Google OIDC Bearer token is sent in Authorization headers.
+   * Automatically reconnects on server-initiated `reconnect` frames without re-sending unchanged state.
+   */
+  streamCarrefourSyncJob(jobId: string): Observable<CarrefourSyncJob> {
+    if (!this.auth.isAdmin()) {
+      return throwError(() => new Error('Admin access required.'));
+    }
+
+    return new Observable<CarrefourSyncJob>((subscriber) => {
+      const controller = new AbortController();
+      let closed = false;
+
+      const run = async (): Promise<void> => {
+        let lastVersion: number | null = null;
+        let reconnects = 0;
+        let consecutiveErrors = 0;
+        const maxReconnects = 12;
+        const maxConsecutiveErrors = 3;
+
+        while (!closed && !controller.signal.aborted) {
+          const url = this.resolveBackendEndpoint(
+            `/api/v1/stores/sync/carrefour/${encodeURIComponent(jobId)}/stream`,
+          );
+          const token = this.auth.getIdToken();
+          const headers: Record<string, string> = {
+            Accept: 'text/event-stream',
+          };
+          if (token) {
+            headers['Authorization'] = `Bearer ${token}`;
+          }
+          if (lastVersion !== null) {
+            headers['Last-Event-ID'] = String(lastVersion);
+          }
+
+          try {
+            const response = await fetch(url, {
+              method: 'GET',
+              headers,
+              signal: controller.signal,
+            });
+
+            if (!response.ok) {
+              subscriber.error(
+                new HttpErrorResponse({
+                  status: response.status,
+                  statusText: response.statusText,
+                  url,
+                }),
+              );
+              return;
+            }
+
+            if (!response.body) {
+              throw new Error('SSE response stream is unavailable.');
+            }
+
+            consecutiveErrors = 0;
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = '';
+            let terminalReached = false;
+
+            while (!closed) {
+              const { value, done } = await reader.read();
+              if (done) {
+                break;
+              }
+
+              buffer += decoder.decode(value, { stream: true });
+              const normalized = buffer.replace(/\r\n/g, '\n');
+              const frames = normalized.split('\n\n');
+              buffer = frames.pop() ?? '';
+
+              for (const frame of frames) {
+                const parsed = this.parseSseFrame(frame);
+                if (!parsed) continue;
+
+                if (parsed.id !== null) {
+                  lastVersion = parsed.id;
+                }
+
+                if (parsed.event === 'reconnect') {
+                  try {
+                    const meta = JSON.parse(parsed.data) as { lastVersion?: number };
+                    if (typeof meta.lastVersion === 'number' && meta.lastVersion >= 0) {
+                      lastVersion = meta.lastVersion;
+                    }
+                  } catch {
+                    // Keep existing cursor
+                  }
+                  continue;
+                }
+
+                if (parsed.event === 'error') {
+                  let errMsg = 'Carrefour sync stream error.';
+                  try {
+                    const errBody = JSON.parse(parsed.data) as { message?: string };
+                    if (errBody.message) errMsg = errBody.message;
+                  } catch {
+                    // Use default message
+                  }
+                  subscriber.error(new Error(errMsg));
+                  return;
+                }
+
+                if (parsed.data) {
+                  const job = JSON.parse(parsed.data) as CarrefourSyncJob;
+                  if (typeof job.progressVersion === 'number') {
+                    lastVersion = job.progressVersion;
+                  }
+                  subscriber.next(job);
+
+                  if (
+                    parsed.event === 'completed' ||
+                    parsed.event === 'failed' ||
+                    job.status === 'Completed' ||
+                    job.status === 'Failed'
+                  ) {
+                    terminalReached = true;
+                    subscriber.complete();
+                    return;
+                  }
+                }
+              }
+            }
+
+            if (terminalReached || closed) {
+              return;
+            }
+
+            reconnects++;
+            if (reconnects > maxReconnects) {
+              subscriber.error(new Error('Sync stream exceeded maximum reconnect window.'));
+              return;
+            }
+          } catch (err: unknown) {
+            if (closed || controller.signal.aborted) {
+              return;
+            }
+
+            if (err instanceof HttpErrorResponse) {
+              subscriber.error(err);
+              return;
+            }
+
+            consecutiveErrors++;
+            if (consecutiveErrors > maxConsecutiveErrors) {
+              subscriber.error(err instanceof Error ? err : new Error('Sync stream connection lost.'));
+              return;
+            }
+
+            await this.delayWithAbort(1000 * consecutiveErrors, controller.signal);
+          }
+        }
+      };
+
+      void run().catch((err: unknown) => {
+        if (!closed && !controller.signal.aborted) {
+          subscriber.error(err);
+        }
+      });
+
+      return () => {
+        closed = true;
+        controller.abort();
+      };
+    });
+  }
+
+  private parseSseFrame(rawFrame: string): { event: string; id: number | null; data: string } | null {
+    const trimmed = rawFrame.trim();
+    if (!trimmed) return null;
+
+    let event = 'message';
+    let id: number | null = null;
+    const dataLines: string[] = [];
+
+    for (const line of rawFrame.split('\n')) {
+      if (!line || line.startsWith(':')) continue;
+      const colonIdx = line.indexOf(':');
+      const field = colonIdx === -1 ? line : line.slice(0, colonIdx);
+      const value = colonIdx === -1 ? '' : line.slice(colonIdx + 1).replace(/^ /, '');
+
+      if (field === 'event') {
+        event = value;
+      } else if (field === 'id') {
+        const parsedId = Number.parseInt(value, 10);
+        if (!Number.isNaN(parsedId)) {
+          id = parsedId;
+        }
+      } else if (field === 'data') {
+        dataLines.push(value);
+      }
+    }
+
+    if (dataLines.length === 0 && event === 'message') {
+      return null;
+    }
+
+    return { event, id, data: dataLines.join('\n') };
+  }
+
+  private delayWithAbort(ms: number, signal: AbortSignal): Promise<void> {
+    return new Promise((resolve) => {
+      if (signal.aborted) {
+        resolve();
+        return;
+      }
+      const onAbort = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        signal.removeEventListener('abort', onAbort);
+        resolve();
+      }, ms);
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
   }
 
   private resolveBackendEndpoint(path: string): string {
