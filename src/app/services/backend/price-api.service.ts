@@ -53,6 +53,27 @@ export interface CarrefourSyncConfig {
   targetCategories: string[];
 }
 
+export interface SyncedProduct {
+  id: string;
+  productName: string;
+  category: string;
+  basePrice: number;
+  unit?: string | null;
+  createdAt: string;
+}
+
+export interface UpdateSyncedProductPayload {
+  productName: string;
+  category: string;
+  basePrice: number;
+  unit?: string | null;
+}
+
+export interface DeleteSyncedProductResponse {
+  productName: string;
+  deletedObservations: number;
+}
+
 export interface CarrefourSyncResult {
   storesDiscovered: number;
   storesSynced: number;
@@ -207,6 +228,44 @@ export class PriceApiService {
 
     const url = this.resolveBackendEndpoint('/api/v1/stores/sync/carrefour/config');
     return this.http.put<CarrefourSyncConfig>(url, config);
+  }
+
+  /**
+   * List all synced catalog products. Restricted to admins.
+   */
+  getSyncedProducts(): Observable<SyncedProduct[]> {
+    if (!this.auth.isAdmin()) {
+      return throwError(() => new Error('Admin access required.'));
+    }
+
+    const url = this.resolveBackendEndpoint('/api/v1/stores/products');
+    return this.http.get<SyncedProduct[]>(url);
+  }
+
+  /**
+   * Update a synced catalog product's category, base price, or unit. Restricted to admins.
+   */
+  updateSyncedProduct(payload: UpdateSyncedProductPayload): Observable<SyncedProduct> {
+    if (!this.auth.isAdmin()) {
+      return throwError(() => new Error('Admin access required.'));
+    }
+
+    const url = this.resolveBackendEndpoint('/api/v1/stores/products');
+    return this.http.put<SyncedProduct>(url, payload);
+  }
+
+  /**
+   * Delete a synced catalog product and cascade-delete its price observations. Restricted to admins.
+   */
+  deleteSyncedProduct(productName: string): Observable<DeleteSyncedProductResponse> {
+    if (!this.auth.isAdmin()) {
+      return throwError(() => new Error('Admin access required.'));
+    }
+
+    const url = this.resolveBackendEndpoint(
+      `/api/v1/stores/products?productName=${encodeURIComponent(productName)}`,
+    );
+    return this.http.delete<DeleteSyncedProductResponse>(url);
   }
 
   /**

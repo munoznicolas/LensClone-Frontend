@@ -9,6 +9,7 @@ The `Lens` feature manages the main live camera viewport, captures video frame i
 
 ## Implementation Details
 - **Frame Capture**: Reads raw pixel frames from the `<video>` element using an offscreen canvas configured with `{ willReadFrequently: true }`.
+- **Preview-Only Mode**: Optional `previewOnly` signal input (`default: false`) hides mobile UI chrome (top bar, viewfinder corners, bottom sheet, modals) and renders only `<video>` + `<app-overlay>` for desktop diagnostics.
 - **Loop Guarding**: Scheduled via `requestAnimationFrame` and protected by `detectionInProgress` flag to prevent frame stacking and main-thread lag.
 - **Service Integration**:
   - `CameraService`: Starts/stops WebRTC video stream and controls flashlight (torch).

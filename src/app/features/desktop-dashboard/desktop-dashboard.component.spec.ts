@@ -130,13 +130,19 @@ describe('DesktopDashboardComponent', () => {
     expect(el.querySelector('#inline-apiUrl')).not.toBeNull();
   });
 
-  it('should show Diagnostics tab for admins and reset to management if admin status is revoked', () => {
+  it('should show Diagnostics and Data Sync tabs for admins and reset to management if admin status is revoked', () => {
     userSignal.set({ id: 'admin1', name: 'Admin', email: 'admin@example.com', idToken: 'tok' });
     isAdminSignal.set(true);
     fixture.detectChanges();
 
     const el = fixture.nativeElement as HTMLElement;
     expect(el.textContent).toContain('Diagnostics');
+    expect(el.textContent).toContain('Data Sync');
+
+    component.setTab('dataSync');
+    fixture.detectChanges();
+    expect(component.activeTab()).toBe('dataSync');
+    expect(el.querySelector('app-carrefour-sync')).not.toBeNull();
 
     component.setTab('debug');
     fixture.detectChanges();
@@ -148,5 +154,6 @@ describe('DesktopDashboardComponent', () => {
     fixture.detectChanges();
     expect(component.activeTab()).toBe('management');
     expect(el.querySelector('app-debug')).toBeNull();
+    expect(el.querySelector('app-carrefour-sync')).toBeNull();
   }, 15000);
 });

@@ -1,6 +1,7 @@
 import { Component, signal, inject, effect } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { DebugComponent } from '../debug/debug.component';
+import { CarrefourSyncComponent } from './carrefour-sync/carrefour-sync.component';
 import { SettingsComponent } from '../settings/settings.component';
 import { ShoppingListComponent } from '../shopping-list/shopping-list.component';
 import { PriceHeatmapComponent } from './price-heatmap/price-heatmap.component';
@@ -11,7 +12,7 @@ import { LocationService } from '../../services/location/location.service';
 import { AuthService } from '../../services/auth/auth.service';
 import { I18nService } from '../../services/i18n/i18n.service';
 
-export type DesktopTab = 'management' | 'shoppingList' | 'debug' | 'settings';
+export type DesktopTab = 'management' | 'shoppingList' | 'debug' | 'dataSync' | 'settings';
 
 @Component({
   selector: 'app-desktop-dashboard',
@@ -19,6 +20,7 @@ export type DesktopTab = 'management' | 'shoppingList' | 'debug' | 'settings';
   imports: [
     CommonModule,
     DebugComponent,
+    CarrefourSyncComponent,
     SettingsComponent,
     ShoppingListComponent,
     PriceHeatmapComponent,
@@ -37,14 +39,15 @@ export class DesktopDashboardComponent {
 
   constructor(readonly deviceService: DeviceService) {
     effect(() => {
-      if (this.activeTab() === 'debug' && !this.authService.isAdmin()) {
+      const tab = this.activeTab();
+      if ((tab === 'debug' || tab === 'dataSync') && !this.authService.isAdmin()) {
         this.activeTab.set('management');
       }
     });
   }
 
   setTab(tab: DesktopTab): void {
-    if (tab === 'debug' && !this.authService.isAdmin()) {
+    if ((tab === 'debug' || tab === 'dataSync') && !this.authService.isAdmin()) {
       return;
     }
     this.activeTab.set(tab);

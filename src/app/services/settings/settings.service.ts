@@ -1,5 +1,7 @@
 import { Injectable, signal } from '@angular/core';
 
+declare const __DEV_AUTH__: boolean | undefined;
+
 export interface AppSettings {
   timeWindowDays: number;
   radiusKm: number;
@@ -8,12 +10,15 @@ export interface AppSettings {
 }
 
 const SETTINGS_STORAGE_KEY = 'lensclone_app_settings';
+const LOCAL_BACKEND_API_URL = 'http://localhost:5278/api/v1/prices';
+const PROD_BACKEND_API_URL = 'https://d10oghpahlcf95.cloudfront.net/api/v1/prices';
+const IS_LOCAL_SERVE = typeof __DEV_AUTH__ !== 'undefined' && __DEV_AUTH__ === true;
 
 const DEFAULT_SETTINGS: AppSettings = {
   timeWindowDays: 14,
   radiusKm: 2.5,
   tolerancePercent: 5,
-  backendApiUrl: 'https://d10oghpahlcf95.cloudfront.net/api/v1/prices',
+  backendApiUrl: IS_LOCAL_SERVE ? LOCAL_BACKEND_API_URL : PROD_BACKEND_API_URL,
 };
 
 @Injectable({

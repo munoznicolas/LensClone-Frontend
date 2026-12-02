@@ -1,24 +1,7 @@
 import { Component, OnInit, OnDestroy, signal, Optional, inject } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
-import { HttpErrorResponse } from '@angular/common/http';
-import { firstValueFrom, Subscription } from 'rxjs';
 import { LensComponent } from '../lens/lens.component';
 import { AuthService } from '../../services/auth/auth.service';
-import {
-  ARGENTINA_PROVINCES,
-  DEFAULT_ARGENTINA_PROVINCE,
-} from '../../services/backend/argentina-provinces';
-import {
-  CarrefourSyncJob,
-  CarrefourSyncOptionsPayload,
-  CarrefourSyncResult,
-  PriceApiService,
-} from '../../services/backend/price-api.service';
-import {
-  DEFAULT_GROCERY_WORDS,
-  DictionaryMatcherService,
-} from '../../services/text-detection/dictionary/dictionary-matcher.service';
-import { I18nService } from '../../services/i18n/i18n.service';
 import { PipelineService } from '../../services/pipeline/pipeline.service';
 import { DebugSettings } from './debug-settings';
 import { CropCanvasComponent } from './crop-canvas.component';
@@ -45,7 +28,6 @@ interface DebugControl {
 })
 export class DebugComponent implements OnInit, OnDestroy {
   readonly authService = inject(AuthService);
-  readonly i18n = inject(I18nService);
 
   readonly controls: DebugControl[] = [
     { key: 'boundingBoxes', label: 'Bounding Boxes' },
@@ -75,23 +57,7 @@ export class DebugComponent implements OnInit, OnDestroy {
   readonly isRunningMicroBench = signal<boolean>(false);
   readonly microBenchResults = signal<MicroBenchmarkResult[]>([]);
 
-  // Carrefour sync signals
-  readonly argentinaProvinces = ARGENTINA_PROVINCES;
-  readonly syncProvince = signal<string>(DEFAULT_ARGENTINA_PROVINCE);
-  readonly syncMaxResultsPerItem = signal<number>(5);
-  readonly syncTargetItems = signal<string[]>([...DEFAULT_GROCERY_WORDS]);
-  readonly newSyncItemInput = signal<string>('');
-  readonly syncMeat = signal<boolean>(true);
-  readonly syncProduce = signal<boolean>(true);
-  readonly carrefourSyncing = signal<boolean>(false);
-  readonly carrefourSyncJob = signal<CarrefourSyncJob | null>(null);
-  readonly carrefourSyncResult = signal<CarrefourSyncResult | null>(null);
-  readonly carrefourSyncError = signal<string | null>(null);
-
-  private readonly priceApi = inject(PriceApiService, { optional: true });
-  private readonly dictionaryMatcher = inject(DictionaryMatcherService, { optional: true });
   private intervalId?: number;
-  private syncStreamSub?: Subscription;
 
   constructor(
     readonly pipeline: PipelineService,
@@ -114,14 +80,12 @@ export class DebugComponent implements OnInit, OnDestroy {
       const base = await this.baselineManager.getBaseline();
       this.activeBaseline.set(base);
     }
-    await this.loadCarrefourSyncConfig();
   }
 
   ngOnDestroy(): void {
     if (this.intervalId !== undefined) {
       clearInterval(this.intervalId);
     }
-    this.stopSyncStream();
   }
 
   toggle(setting: DebugSettingKey): void {
@@ -246,277 +210,6 @@ export class DebugComponent implements OnInit, OnDestroy {
     const val = Number((event.target as HTMLInputElement).value);
     if (!Number.isNaN(val)) {
       target.set(val);
-    }
-  }
-
-  onProvinceChange(event: Event): void {
-    const province = (event.target as HTMLSelectElement).value;
-    if (province) {
-      this.syncProvince.set(province);
-      this.persistCarrefourSyncConfig();
-    }
-  }
-
-  onNewSyncItemInput(event: Event): void {
-    this.newSyncItemInput.set((event.target as HTMLInputElement).value);
-  }
-
-  addSyncTargetItem(): void {
-    const raw = this.newSyncItemInput().trim().toUpperCase();
-    if (!raw) return;
-
-    const current = this.syncTargetItems();
-    if (!current.includes(raw)) {
-      const updated = [...current, raw];
-      this.syncTargetItems.set(updated);
-      this.dictionaryMatcher?.setAdditionalProducts(updated);
-      this.persistCarrefourSyncConfig();
-    }
-    this.newSyncItemInput.set('');
-  }
-
-  removeSyncTargetItem(item: string): void {
-    const updated = this.syncTargetItems().filter((entry) => entry !== item);
-    this.syncTargetItems.set(updated);
-    this.dictionaryMatcher?.setAdditionalProducts(updated);
-    if (updated.length > 0) {
-      this.persistCarrefourSyncConfig();
-    }
-  }
-
-  resetSyncTargetItems(): void {
-    const defaults = [...DEFAULT_GROCERY_WORDS];
-    this.syncTargetItems.set(defaults);
-    this.dictionaryMatcher?.setAdditionalProducts(defaults);
-    this.persistCarrefourSyncConfig();
-  }
-
-  hasTargetSyncItems(): boolean {
-    return this.syncTargetItems().length > 0;
-  }
-
-  private buildCarrefourSyncOptions(): CarrefourSyncOptionsPayload {
-    const targetCategories: string[] = [];
-    if (this.syncMeat()) targetCategories.push('carnes-y-pescados');
-    if (this.syncProduce()) targetCategories.push('frutas-y-verduras');
-
-    return {
-      province: this.syncProvince(),
-      targetItems: [...this.syncTargetItems()],
-      maxResultsPerItem: Math.max(1, Math.min(50, Math.round(this.syncMaxResultsPerItem()))),
-      targetCategories,
-    };
-  }
-
-  private async loadCarrefourSyncConfig(): Promise<void> {
-    if (!this.priceApi || typeof this.priceApi.getCarrefourSyncConfig !== 'function') {
-      return;
-    }
-
-    try {
-      const config = await firstValueFrom(this.priceApi.getCarrefourSyncConfig());
-      if (config.province) {
-        this.syncProvince.set(config.province);
-      }
-      if (Array.isArray(config.targetItems) && config.targetItems.length > 0) {
-        const normalized = config.targetItems
-          .map((item) => item.trim().toUpperCase())
-          .filter((item) => item.length > 0);
-        if (normalized.length > 0) {
-          this.syncTargetItems.set(normalized);
-          this.dictionaryMatcher?.setAdditionalProducts(normalized);
-        }
-      }
-      if (typeof config.maxResultsPerItem === 'number' && config.maxResultsPerItem >= 1) {
-        this.syncMaxResultsPerItem.set(config.maxResultsPerItem);
-      }
-      if (Array.isArray(config.targetCategories)) {
-        this.syncMeat.set(config.targetCategories.includes('carnes-y-pescados'));
-        this.syncProduce.set(config.targetCategories.includes('frutas-y-verduras'));
-      }
-    } catch {
-      // Keep local dictionary defaults if backend config cannot be fetched
-    }
-  }
-
-  private persistCarrefourSyncConfig(): void {
-    if (
-      !this.authService.isAdmin() ||
-      !this.priceApi ||
-      typeof this.priceApi.saveCarrefourSyncConfig !== 'function' ||
-      !this.hasTargetSyncItems()
-    ) {
-      return;
-    }
-
-    const options = this.buildCarrefourSyncOptions();
-    void firstValueFrom(this.priceApi.saveCarrefourSyncConfig(options)).catch(() => {
-      // Non-blocking persistence; sync still sends the current list explicitly
-    });
-  }
-
-  async triggerCarrefourSync(): Promise<void> {
-    if (
-      !this.authService.isAdmin() ||
-      !this.priceApi ||
-      this.carrefourSyncing() ||
-      !this.hasTargetSyncItems()
-    ) {
-      return;
-    }
-
-    const options = this.buildCarrefourSyncOptions();
-    this.persistCarrefourSyncConfig();
-
-    this.stopSyncStream();
-    this.carrefourSyncing.set(true);
-    this.carrefourSyncJob.set(null);
-    this.carrefourSyncResult.set(null);
-    this.carrefourSyncError.set(null);
-
-    try {
-      const response = await firstValueFrom(this.priceApi.syncCarrefour(options));
-      if (response.mode === 'completed') {
-        this.carrefourSyncResult.set(response.result);
-        this.carrefourSyncing.set(false);
-        return;
-      }
-
-      this.carrefourSyncJob.set({
-        jobId: response.jobId,
-        status: 'Queued',
-        stage: 'Queued',
-        progressPercent: 0,
-        progressVersion: 0,
-        totalCategories: options.targetItems?.length ?? 0,
-        completedCategories: 0,
-        estimatedRemainingSeconds: null,
-        requestedAt: new Date().toISOString(),
-        storesDiscovered: 0,
-        storesSynced: 0,
-        productsUpserted: 0,
-        observationsCreated: 0,
-        errors: [],
-      });
-      this.startSyncStream(response.jobId);
-    } catch (err: unknown) {
-      const message =
-        err instanceof HttpErrorResponse
-          ? this.i18n.t('debug.carrefourSync.errorHttp', {
-              status: err.status || 'network',
-            })
-          : err instanceof Error
-            ? err.message
-            : this.i18n.t('debug.carrefourSync.errorGeneric');
-      this.carrefourSyncError.set(message);
-      this.carrefourSyncing.set(false);
-    }
-  }
-
-  getSyncStageLabel(job: CarrefourSyncJob): string {
-    switch (job.stage) {
-      case 'DiscoveringStores':
-        return this.i18n.t('debug.carrefourSync.stageDiscoveringStores');
-      case 'SavingStores':
-        return this.i18n.t('debug.carrefourSync.stageSavingStores', {
-          synced: job.storesSynced,
-          discovered: job.storesDiscovered,
-        });
-      case 'SyncingCategories':
-        return this.i18n.t('debug.carrefourSync.stageSyncingCategories', {
-          category: this.formatCategoryLabel(job.currentCategory),
-          completed: job.completedCategories ?? 0,
-          total: job.totalCategories ?? 0,
-        });
-      case 'Queued':
-      default:
-        return job.status === 'Running'
-          ? this.i18n.t('debug.carrefourSync.statusRunning')
-          : this.i18n.t('debug.carrefourSync.stageQueued');
-    }
-  }
-
-  formatSyncEta(seconds?: number | null): string {
-    if (seconds === null || seconds === undefined || seconds < 0) {
-      return this.i18n.t('debug.carrefourSync.etaEstimating');
-    }
-    if (seconds < 60) {
-      return this.i18n.t('debug.carrefourSync.etaSeconds', { seconds });
-    }
-    const minutes = Math.floor(seconds / 60);
-    const remSeconds = seconds % 60;
-    return this.i18n.t('debug.carrefourSync.etaMinutesSeconds', {
-      minutes,
-      seconds: remSeconds,
-    });
-  }
-
-  private formatCategoryLabel(slug?: string | null): string {
-    if (slug === 'carnes-y-pescados') {
-      return this.i18n.t('debug.carrefourSync.catMeat');
-    }
-    if (slug === 'frutas-y-verduras') {
-      return this.i18n.t('debug.carrefourSync.catProduce');
-    }
-    return slug ?? '';
-  }
-
-  private startSyncStream(jobId: string): void {
-    if (!this.priceApi) {
-      this.carrefourSyncing.set(false);
-      return;
-    }
-
-    this.syncStreamSub = this.priceApi.streamCarrefourSyncJob(jobId).subscribe({
-      next: (job) => {
-        if (job.status === 'Completed') {
-          this.carrefourSyncResult.set({
-            storesDiscovered: job.storesDiscovered,
-            storesSynced: job.storesSynced,
-            productsUpserted: job.productsUpserted,
-            observationsCreated: job.observationsCreated,
-            errors: job.errors ?? [],
-            duration: job.duration ?? '',
-          });
-          this.carrefourSyncJob.set(null);
-          this.stopSyncStream();
-          this.carrefourSyncing.set(false);
-          return;
-        }
-
-        if (job.status === 'Failed') {
-          this.carrefourSyncError.set(
-            job.errorMessage || this.i18n.t('debug.carrefourSync.errorGeneric'),
-          );
-          this.carrefourSyncJob.set(null);
-          this.stopSyncStream();
-          this.carrefourSyncing.set(false);
-          return;
-        }
-
-        this.carrefourSyncJob.set(job);
-      },
-      error: (err: unknown) => {
-        const message =
-          err instanceof HttpErrorResponse
-            ? this.i18n.t('debug.carrefourSync.errorHttp', {
-                status: err.status || 'network',
-              })
-            : err instanceof Error
-              ? err.message
-              : this.i18n.t('debug.carrefourSync.errorGeneric');
-        this.carrefourSyncError.set(message);
-        this.carrefourSyncJob.set(null);
-        this.stopSyncStream();
-        this.carrefourSyncing.set(false);
-      },
-    });
-  }
-
-  private stopSyncStream(): void {
-    if (this.syncStreamSub) {
-      this.syncStreamSub.unsubscribe();
-      this.syncStreamSub = undefined;
     }
   }
 

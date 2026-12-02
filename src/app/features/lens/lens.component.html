@@ -2,18 +2,19 @@
   <!-- Full-screen Camera Stream -->
   <video #video autoplay muted playsinline class="camera-video"></video>
 
-  <!-- Viewfinder Corner Brackets -->
-  <div class="viewfinder-frame" [class.frozen]="isFrozen()">
-    <div class="viewfinder-corner top-left"></div>
-    <div class="viewfinder-corner top-right"></div>
-    <div class="viewfinder-corner bottom-left"></div>
-    <div class="viewfinder-corner bottom-right"></div>
-  </div>
-
   <!-- Bounding Box Canvas Overlay -->
   <app-overlay [width]="videoWidth()" [height]="videoHeight()"></app-overlay>
 
-  <!-- Notification Toast Pill -->
+  @if (!previewOnly()) {
+    <!-- Viewfinder Corner Brackets -->
+    <div class="viewfinder-frame" [class.frozen]="isFrozen()">
+      <div class="viewfinder-corner top-left"></div>
+      <div class="viewfinder-corner top-right"></div>
+      <div class="viewfinder-corner bottom-left"></div>
+      <div class="viewfinder-corner bottom-right"></div>
+    </div>
+
+    <!-- Notification Toast Pill -->
   @if (actionNotification(); as msg) {
     <div class="action-toast-pill" role="status" aria-live="polite">
       <span class="material-symbols-rounded toast-icon">check_circle</span>
@@ -700,5 +701,6 @@
         </div>
       </div>
     }
+  }
   }
 </div>

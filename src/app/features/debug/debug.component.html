@@ -1,37 +1,30 @@
 @if (authService.isAdmin()) {
 <div class="debug-studio">
-  <!-- Header Bar -->
-  <header class="studio-header">
-    <div class="header-title">
-      <span class="status-dot"></span>
-      <h1>ML Vision Studio</h1>
-      <span class="version-tag">PoC-Lens</span>
-    </div>
-
-    <div class="header-kpis">
-      <div class="kpi-card highlight">
-        <span class="kpi-label">Total Time</span>
-        <span class="kpi-value">{{ pipeline.processingTimeMs() | number: '1.0-1' }} <small>ms</small></span>
-      </div>
-      <div class="kpi-card highlight">
-        <span class="kpi-label">FPS</span>
-        <span class="kpi-value">{{ pipeline.fps() | number: '1.0-1' }}</span>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-label">Detections</span>
-        <span class="kpi-value">{{ pipeline.detections().length }}</span>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-label">Crops</span>
-        <span class="kpi-value">{{ pipeline.cropsCount() }}</span>
-      </div>
-    </div>
-  </header>
-
   <!-- Studio Main Content -->
   <div class="studio-layout">
     <!-- Telemetry & Controls Sidebar -->
     <aside class="sidebar">
+      <!-- Overlay Controls -->
+      <section class="panel controls">
+        <div class="panel-header">
+          <h2>Overlay Controls</h2>
+        </div>
+
+        <div class="controls-list">
+          @for (control of controls; track control.key) {
+            <label class="toggle-switch">
+              <input
+                type="checkbox"
+                [checked]="pipeline.debugSettings()[control.key]"
+                (change)="toggle(control.key)"
+              />
+              <span class="switch-slider"></span>
+              <span class="switch-label">{{ control.label }}</span>
+            </label>
+          }
+        </div>
+      </section>
+
       <!-- Pipeline Timings -->
       <section class="panel stats">
         <div class="panel-header">
@@ -166,220 +159,6 @@
           <div class="api-unavailable">JS Heap API unavailable</div>
         }
       </section>
-
-      <!-- Overlay Controls -->
-      <section class="panel controls">
-        <div class="panel-header">
-          <h2>Overlay Controls</h2>
-        </div>
-
-        <div class="controls-list">
-          @for (control of controls; track control.key) {
-            <label class="toggle-switch">
-              <input
-                type="checkbox"
-                [checked]="pipeline.debugSettings()[control.key]"
-                (change)="toggle(control.key)"
-              />
-              <span class="switch-slider"></span>
-              <span class="switch-label">{{ control.label }}</span>
-            </label>
-          }
-        </div>
-      </section>
-
-      <!-- Carrefour Data Sync (Admin Only) -->
-      <section class="panel carrefour-sync">
-        <div class="panel-header">
-          <h2>{{ i18n.t('debug.carrefourSync.title') }}</h2>
-        </div>
-
-        <div class="sync-options-grid">
-          <label class="sync-field sync-field-province">
-            <span>{{ i18n.t('debug.carrefourSync.provinceLabel') }}</span>
-            <select
-              [value]="syncProvince()"
-              [disabled]="carrefourSyncing()"
-              (change)="onProvinceChange($event)"
-            >
-              @for (prov of argentinaProvinces; track prov.code) {
-                <option [value]="prov.code" [selected]="prov.code === syncProvince()">
-                  {{ prov.name }}
-                </option>
-              }
-            </select>
-          </label>
-          <label class="sync-field">
-            <span>{{ i18n.t('debug.carrefourSync.maxPerItemLabel') }}</span>
-            <input
-              type="number"
-              min="1"
-              max="50"
-              [value]="syncMaxResultsPerItem()"
-              [disabled]="carrefourSyncing()"
-              (input)="updateNumericSignal(syncMaxResultsPerItem, $event)"
-            />
-          </label>
-        </div>
-
-        <div class="sync-items-section">
-          <div class="sync-items-header">
-            <span class="sync-categories-label">
-              {{ i18n.t('debug.carrefourSync.targetItemsLabel', { count: syncTargetItems().length }) }}
-            </span>
-            <button
-              type="button"
-              class="sync-reset-btn"
-              [disabled]="carrefourSyncing()"
-              (click)="resetSyncTargetItems()"
-            >
-              {{ i18n.t('debug.carrefourSync.resetItemsBtn') }}
-            </button>
-          </div>
-
-          <div class="sync-item-add-row">
-            <input
-              type="text"
-              class="sync-item-input"
-              [value]="newSyncItemInput()"
-              [disabled]="carrefourSyncing()"
-              [placeholder]="i18n.t('debug.carrefourSync.addItemPlaceholder')"
-              (input)="onNewSyncItemInput($event)"
-              (keydown.enter)="$event.preventDefault(); addSyncTargetItem()"
-            />
-            <button
-              type="button"
-              class="sync-add-btn"
-              [disabled]="carrefourSyncing() || !newSyncItemInput().trim()"
-              (click)="addSyncTargetItem()"
-            >
-              {{ i18n.t('debug.carrefourSync.addItemBtn') }}
-            </button>
-          </div>
-
-          @if (syncTargetItems().length > 0) {
-            <div class="sync-item-chips">
-              @for (item of syncTargetItems(); track item) {
-                <span class="sync-item-chip">
-                  <span>{{ item }}</span>
-                  <button
-                    type="button"
-                    class="sync-chip-remove"
-                    [disabled]="carrefourSyncing()"
-                    [attr.aria-label]="i18n.t('debug.carrefourSync.removeItemTitle', { item })"
-                    [attr.title]="i18n.t('debug.carrefourSync.removeItemTitle', { item })"
-                    (click)="removeSyncTargetItem(item)"
-                  >
-                    ×
-                  </button>
-                </span>
-              }
-            </div>
-          } @else {
-            <p class="sync-empty-items">{{ i18n.t('debug.carrefourSync.emptyItemsHint') }}</p>
-          }
-        </div>
-
-        <div class="sync-categories">
-          <span class="sync-categories-label">{{ i18n.t('debug.carrefourSync.categoriesLabel') }}</span>
-          <div class="sync-category-checks">
-            <label class="sync-check">
-              <input
-                type="checkbox"
-                [checked]="syncMeat()"
-                [disabled]="carrefourSyncing()"
-                (change)="syncMeat.set(!syncMeat())"
-              />
-              <span>{{ i18n.t('debug.carrefourSync.catMeat') }}</span>
-            </label>
-            <label class="sync-check">
-              <input
-                type="checkbox"
-                [checked]="syncProduce()"
-                [disabled]="carrefourSyncing()"
-                (change)="syncProduce.set(!syncProduce())"
-              />
-              <span>{{ i18n.t('debug.carrefourSync.catProduce') }}</span>
-            </label>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          class="sync-trigger-btn"
-          [disabled]="carrefourSyncing() || !hasTargetSyncItems()"
-          (click)="triggerCarrefourSync()"
-        >
-          {{
-            carrefourSyncing()
-              ? i18n.t('debug.carrefourSync.syncingBtn')
-              : i18n.t('debug.carrefourSync.triggerBtn')
-          }}
-        </button>
-
-        @if (carrefourSyncJob(); as job) {
-          <div class="sync-status sync-progress-card" aria-live="polite">
-            <div class="sync-progress-header">
-              <span class="sync-stage-label">{{ getSyncStageLabel(job) }}</span>
-              <strong class="sync-percent">{{ job.progressPercent ?? 0 }}%</strong>
-            </div>
-            <div
-              class="progress-bar"
-              role="progressbar"
-              [attr.aria-valuenow]="job.progressPercent ?? 0"
-              aria-valuemin="0"
-              aria-valuemax="100"
-            >
-              <div
-                class="progress-fill sync-progress-fill"
-                [style.width.%]="job.progressPercent ?? 0"
-              ></div>
-            </div>
-            <div class="sync-progress-meta">
-              <span>
-                {{ i18n.t('debug.carrefourSync.etaLabel') }}:
-                <strong>{{ formatSyncEta(job.estimatedRemainingSeconds) }}</strong>
-              </span>
-              @if (job.storesDiscovered > 0 || job.productsUpserted > 0) {
-                <span>
-                  {{ job.storesSynced }}/{{ job.storesDiscovered }} · {{ job.productsUpserted }}
-                </span>
-              }
-            </div>
-          </div>
-        }
-
-        @if (carrefourSyncResult(); as result) {
-          <div class="sync-result" aria-live="polite">
-            <div class="sync-stat-row">
-              <span>{{ i18n.t('debug.carrefourSync.storesSynced') }}</span>
-              <strong>{{ result.storesSynced }} / {{ result.storesDiscovered }}</strong>
-            </div>
-            <div class="sync-stat-row">
-              <span>{{ i18n.t('debug.carrefourSync.productsUpserted') }}</span>
-              <strong>{{ result.productsUpserted }}</strong>
-            </div>
-            <div class="sync-stat-row">
-              <span>{{ i18n.t('debug.carrefourSync.observationsCreated') }}</span>
-              <strong>{{ result.observationsCreated }}</strong>
-            </div>
-            @if (result.errors.length > 0) {
-              <div class="sync-error" role="alert">
-                {{
-                  i18n.t('debug.carrefourSync.partialErrors', {
-                    count: result.errors.length,
-                    first: result.errors[0],
-                  })
-                }}
-              </div>
-            }
-          </div>
-        }
-
-        @if (carrefourSyncError(); as err) {
-          <div class="sync-error" role="alert">{{ err }}</div>
-        }
-      </section>
     </aside>
 
     <!-- Workspace Main Area -->
@@ -387,10 +166,17 @@
       <!-- Camera Viewer -->
       <section class="viewer-container">
         <div class="viewer-header">
-          <span class="viewer-title">Live Preview & Overlay Engine</span>
+          <span class="viewer-title">Live Preview & Recognition Boxes</span>
+          <button
+            type="button"
+            class="viewer-action-btn"
+            (click)="previewLens.togglePrimaryAction()"
+          >
+            {{ previewLens.isFrozen() ? 'Resume' : 'Freeze' }}
+          </button>
         </div>
         <div class="viewer">
-          <app-lens />
+          <app-lens #previewLens [previewOnly]="true" />
         </div>
       </section>
 
@@ -402,7 +188,7 @@
             [class.active]="activeTab() === 'crops'"
             (click)="activeTab.set('crops')"
           >
-            Cropped Regions
+            Crops
             <span class="tab-badge">{{ pipeline.cropsCount() }}</span>
           </button>
 
@@ -411,7 +197,7 @@
             [class.active]="activeTab() === 'text'"
             (click)="activeTab.set('text')"
           >
-            Recognized Text
+            Text
             <span class="tab-badge">{{ pipeline.detections().length }}</span>
           </button>
 
@@ -420,7 +206,7 @@
             [class.active]="activeTab() === 'grouping'"
             (click)="activeTab.set('grouping')"
           >
-            Line Grouping
+            Lines
             <span class="tab-badge">{{ pipeline.groupedLines().length }}</span>
           </button>
 
@@ -429,7 +215,7 @@
             [class.active]="activeTab() === 'profiler'"
             (click)="activeTab.set('profiler')"
           >
-            ⚡ Profiler & Validation
+            ⚡ Profiler
           </button>
 
           <button
@@ -437,7 +223,7 @@
             [class.active]="activeTab() === 'microbench'"
             (click)="activeTab.set('microbench')"
           >
-            🔬 Micro-Benchmarks
+            🔬 Benchmarks
           </button>
         </nav>
 

@@ -1,0 +1,325 @@
+@if (authService.isAdmin()) {
+  <div class="data-sync-layout">
+  <section class="panel carrefour-sync">
+    <div class="panel-header">
+      <h2>{{ i18n.t('debug.carrefourSync.title') }}</h2>
+    </div>
+
+    <div class="sync-options-grid">
+      <label class="sync-field sync-field-province">
+        <span>{{ i18n.t('debug.carrefourSync.provinceLabel') }}</span>
+        <select
+          [value]="syncProvince()"
+          [disabled]="carrefourSyncing()"
+          (change)="onProvinceChange($event)"
+        >
+          @for (prov of argentinaProvinces; track prov.code) {
+            <option [value]="prov.code" [selected]="prov.code === syncProvince()">
+              {{ prov.name }}
+            </option>
+          }
+        </select>
+      </label>
+      <label class="sync-field">
+        <span>{{ i18n.t('debug.carrefourSync.maxPerItemLabel') }}</span>
+        <input
+          type="number"
+          min="1"
+          max="50"
+          [value]="syncMaxResultsPerItem()"
+          [disabled]="carrefourSyncing()"
+          (input)="updateNumericSignal(syncMaxResultsPerItem, $event)"
+        />
+      </label>
+    </div>
+
+    <div class="sync-items-section">
+      <div class="sync-items-header">
+        <span class="sync-categories-label">
+          {{ i18n.t('debug.carrefourSync.targetItemsLabel', { count: syncTargetItems().length }) }}
+        </span>
+        <button
+          type="button"
+          class="sync-reset-btn"
+          [disabled]="carrefourSyncing()"
+          (click)="resetSyncTargetItems()"
+        >
+          {{ i18n.t('debug.carrefourSync.resetItemsBtn') }}
+        </button>
+      </div>
+
+      <div class="sync-item-add-row">
+        <input
+          type="text"
+          class="sync-item-input"
+          [value]="newSyncItemInput()"
+          [disabled]="carrefourSyncing()"
+          [placeholder]="i18n.t('debug.carrefourSync.addItemPlaceholder')"
+          (input)="onNewSyncItemInput($event)"
+          (keydown.enter)="$event.preventDefault(); addSyncTargetItem()"
+        />
+        <button
+          type="button"
+          class="sync-add-btn"
+          [disabled]="carrefourSyncing() || !newSyncItemInput().trim()"
+          (click)="addSyncTargetItem()"
+        >
+          {{ i18n.t('debug.carrefourSync.addItemBtn') }}
+        </button>
+      </div>
+
+      @if (syncTargetItems().length > 0) {
+        <div class="sync-item-chips">
+          @for (item of syncTargetItems(); track item) {
+            <span class="sync-item-chip">
+              <span>{{ item }}</span>
+              <button
+                type="button"
+                class="sync-chip-remove"
+                [disabled]="carrefourSyncing()"
+                [attr.aria-label]="i18n.t('debug.carrefourSync.removeItemTitle', { item })"
+                [attr.title]="i18n.t('debug.carrefourSync.removeItemTitle', { item })"
+                (click)="removeSyncTargetItem(item)"
+              >
+                ×
+              </button>
+            </span>
+          }
+        </div>
+      } @else {
+        <p class="sync-empty-items">{{ i18n.t('debug.carrefourSync.emptyItemsHint') }}</p>
+      }
+    </div>
+
+    <div class="sync-categories">
+      <span class="sync-categories-label">{{ i18n.t('debug.carrefourSync.categoriesLabel') }}</span>
+      <div class="sync-category-checks">
+        <label class="sync-check">
+          <input
+            type="checkbox"
+            [checked]="syncMeat()"
+            [disabled]="carrefourSyncing()"
+            (change)="syncMeat.set(!syncMeat())"
+          />
+          <span>{{ i18n.t('debug.carrefourSync.catMeat') }}</span>
+        </label>
+        <label class="sync-check">
+          <input
+            type="checkbox"
+            [checked]="syncProduce()"
+            [disabled]="carrefourSyncing()"
+            (change)="syncProduce.set(!syncProduce())"
+          />
+          <span>{{ i18n.t('debug.carrefourSync.catProduce') }}</span>
+        </label>
+      </div>
+    </div>
+
+    <button
+      type="button"
+      class="sync-trigger-btn"
+      [disabled]="carrefourSyncing() || !hasTargetSyncItems()"
+      (click)="triggerCarrefourSync()"
+    >
+      {{
+        carrefourSyncing()
+          ? i18n.t('debug.carrefourSync.syncingBtn')
+          : i18n.t('debug.carrefourSync.triggerBtn')
+      }}
+    </button>
+
+    @if (carrefourSyncJob(); as job) {
+      <div class="sync-status sync-progress-card" aria-live="polite">
+        <div class="sync-progress-header">
+          <span class="sync-stage-label">{{ getSyncStageLabel(job) }}</span>
+          <strong class="sync-percent">{{ job.progressPercent ?? 0 }}%</strong>
+        </div>
+        <div
+          class="progress-bar"
+          role="progressbar"
+          [attr.aria-valuenow]="job.progressPercent ?? 0"
+          aria-valuemin="0"
+          aria-valuemax="100"
+        >
+          <div
+            class="progress-fill sync-progress-fill"
+            [style.width.%]="job.progressPercent ?? 0"
+          ></div>
+        </div>
+        <div class="sync-progress-meta">
+          <span>
+            {{ i18n.t('debug.carrefourSync.etaLabel') }}:
+            <strong>{{ formatSyncEta(job.estimatedRemainingSeconds) }}</strong>
+          </span>
+          @if (job.storesDiscovered > 0 || job.productsUpserted > 0) {
+            <span>
+              {{ job.storesSynced }}/{{ job.storesDiscovered }} · {{ job.productsUpserted }}
+            </span>
+          }
+        </div>
+      </div>
+    }
+
+    @if (carrefourSyncResult(); as result) {
+      <div class="sync-result" aria-live="polite">
+        <div class="sync-stat-row">
+          <span>{{ i18n.t('debug.carrefourSync.storesSynced') }}</span>
+          <strong>{{ result.storesSynced }} / {{ result.storesDiscovered }}</strong>
+        </div>
+        <div class="sync-stat-row">
+          <span>{{ i18n.t('debug.carrefourSync.productsUpserted') }}</span>
+          <strong>{{ result.productsUpserted }}</strong>
+        </div>
+        <div class="sync-stat-row">
+          <span>{{ i18n.t('debug.carrefourSync.observationsCreated') }}</span>
+          <strong>{{ result.observationsCreated }}</strong>
+        </div>
+        @if (result.errors.length > 0) {
+          <div class="sync-error" role="alert">
+            {{
+              i18n.t('debug.carrefourSync.partialErrors', {
+                count: result.errors.length,
+                first: result.errors[0],
+              })
+            }}
+          </div>
+        }
+      </div>
+    }
+
+    @if (carrefourSyncError(); as err) {
+      <div class="sync-error" role="alert">{{ err }}</div>
+    }
+  </section>
+
+  <!-- Synced Products Management -->
+  <section class="panel synced-products">
+    <div class="panel-header">
+      <h2>{{ i18n.t('dataSync.products.title', { count: syncedProducts().length }) }}</h2>
+      <div class="products-toolbar">
+        <input
+          type="search"
+          class="products-search-input"
+          [value]="productsSearch()"
+          [placeholder]="i18n.t('dataSync.products.searchPlaceholder')"
+          (input)="onProductsSearchInput($event)"
+        />
+        <button
+          type="button"
+          class="sync-add-btn"
+          [disabled]="productsLoading()"
+          (click)="loadSyncedProducts()"
+        >
+          {{ i18n.t('dataSync.products.refresh') }}
+        </button>
+      </div>
+    </div>
+
+    @if (productsNotice(); as notice) {
+      <div class="products-notice" role="status" aria-live="polite">{{ notice }}</div>
+    }
+
+    @if (productsError(); as err) {
+      <div class="sync-error" role="alert">{{ err }}</div>
+    }
+
+    @if (productsLoading() && syncedProducts().length === 0) {
+      <p class="products-empty">{{ i18n.t('dataSync.products.loading') }}</p>
+    } @else if (filteredSyncedProducts().length === 0) {
+      <p class="products-empty">{{ i18n.t('dataSync.products.empty') }}</p>
+    } @else {
+      <div class="products-table-wrap">
+        <table class="products-table">
+          <thead>
+            <tr>
+              <th>{{ i18n.t('dataSync.products.colProduct') }}</th>
+              <th>{{ i18n.t('dataSync.products.colCategory') }}</th>
+              <th>{{ i18n.t('dataSync.products.colBasePrice') }}</th>
+              <th>{{ i18n.t('dataSync.products.colUnit') }}</th>
+              <th class="col-actions">{{ i18n.t('dataSync.products.colActions') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (product of filteredSyncedProducts(); track product.productName) {
+              <tr>
+                <td class="product-name-cell">{{ product.productName }}</td>
+                @if (editingProductName() === product.productName) {
+                  <td>
+                    <input
+                      type="text"
+                      class="inline-edit-input"
+                      [value]="editCategory()"
+                      [disabled]="savingProduct()"
+                      (input)="onEditField(editCategory, $event)"
+                    />
+                  </td>
+                  <td>
+                    <input
+                      type="number"
+                      min="0.01"
+                      step="0.01"
+                      class="inline-edit-input inline-price-input"
+                      [value]="editBasePrice()"
+                      [disabled]="savingProduct()"
+                      (input)="onEditField(editBasePrice, $event)"
+                    />
+                  </td>
+                  <td>
+                    <input
+                      type="text"
+                      class="inline-edit-input inline-unit-input"
+                      [value]="editUnit()"
+                      [disabled]="savingProduct()"
+                      (input)="onEditField(editUnit, $event)"
+                    />
+                  </td>
+                  <td class="actions-cell">
+                    <button
+                      type="button"
+                      class="row-btn row-btn-primary"
+                      [disabled]="savingProduct()"
+                      (click)="saveEditProduct(product)"
+                    >
+                      {{ i18n.t('dataSync.products.save') }}
+                    </button>
+                    <button
+                      type="button"
+                      class="row-btn"
+                      [disabled]="savingProduct()"
+                      (click)="cancelEditProduct()"
+                    >
+                      {{ i18n.t('dataSync.products.cancel') }}
+                    </button>
+                  </td>
+                } @else {
+                  <td>{{ product.category }}</td>
+                  <td class="price-cell">${{ product.basePrice | number: '1.0-2' }}</td>
+                  <td>{{ product.unit || '—' }}</td>
+                  <td class="actions-cell">
+                    <button
+                      type="button"
+                      class="row-btn"
+                      [disabled]="deletingProductName() === product.productName"
+                      (click)="startEditProduct(product)"
+                    >
+                      {{ i18n.t('dataSync.products.edit') }}
+                    </button>
+                    <button
+                      type="button"
+                      class="row-btn row-btn-danger"
+                      [disabled]="deletingProductName() === product.productName"
+                      (click)="deleteProduct(product)"
+                    >
+                      {{ i18n.t('dataSync.products.delete') }}
+                    </button>
+                  </td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </section>
+  </div>
+}

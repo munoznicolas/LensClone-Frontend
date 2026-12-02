@@ -4,6 +4,7 @@ import {
   ElementRef,
   HostListener,
   inject,
+  input,
   OnDestroy,
   signal,
   ViewChild,
@@ -43,6 +44,9 @@ export type ModalType =
 export class LensComponent implements AfterViewInit, OnDestroy {
   @ViewChild('video', { static: true })
   private videoElement!: ElementRef<HTMLVideoElement>;
+
+  /** When true, renders only the video stream and recognition box overlay without mobile UI chrome. */
+  readonly previewOnly = input<boolean>(false);
 
   readonly videoWidth = signal(0);
   readonly videoHeight = signal(0);
