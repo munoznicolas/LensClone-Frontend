@@ -57,6 +57,35 @@
 
     <!-- Header Right Action Tools & Profile Avatar -->
     <div class="header-actions">
+      @if (authService.devAuthEnabled) {
+        <div class="dev-role-switcher" role="group" aria-label="Local dev role">
+          <button
+            type="button"
+            class="dev-role-btn"
+            [class.active]="!authService.isAuthenticated()"
+            (click)="authService.setDevRole('guest')"
+          >
+            Guest
+          </button>
+          <button
+            type="button"
+            class="dev-role-btn"
+            [class.active]="authService.isAuthenticated() && !authService.isAdmin()"
+            (click)="authService.setDevRole('user')"
+          >
+            User
+          </button>
+          <button
+            type="button"
+            class="dev-role-btn"
+            [class.active]="authService.isAdmin()"
+            (click)="authService.setDevRole('admin')"
+          >
+            Admin
+          </button>
+        </div>
+      }
+
       <button
         type="button"
         class="sim-btn"

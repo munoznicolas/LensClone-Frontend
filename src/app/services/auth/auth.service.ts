@@ -4,12 +4,16 @@ import { SettingsService } from '../settings/settings.service';
 import { I18nService } from '../i18n/i18n.service';
 
 declare const __GOOGLE_CLIENT_ID__: string | undefined;
+declare const __DEV_AUTH__: boolean | undefined;
 
 export const GOOGLE_CLIENT_ID =
   typeof __GOOGLE_CLIENT_ID__ !== 'undefined' && __GOOGLE_CLIENT_ID__
     ? __GOOGLE_CLIENT_ID__
     : 'YOUR_GOOGLE_CLIENT_ID.apps.googleusercontent.com';
+export const DEV_AUTH_ENABLED = typeof __DEV_AUTH__ !== 'undefined' && __DEV_AUTH__ === true;
 export const GOOGLE_OIDC_AUTHORIZE_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
+
+export type DevAuthRole = 'guest' | 'user' | 'admin';
 
 export interface UserProfile {
   id: string;
@@ -51,7 +55,9 @@ export class AuthService {
   private readonly _currentUser = signal<UserProfile | null>(null);
   private readonly _isAdmin = signal<boolean>(false);
   private readonly _authError = signal<string | null>(null);
+  private readonly _isDevSession = signal<boolean>(false);
 
+  readonly devAuthEnabled = DEV_AUTH_ENABLED;
   readonly currentUser = computed(() => this._currentUser());
   readonly isAuthenticated = computed(() => this._currentUser() !== null);
   readonly isAdmin = this._isAdmin.asReadonly();
@@ -220,6 +226,7 @@ export class AuthService {
         exp: payload.exp,
       };
 
+      this._isDevSession.set(false);
       this._currentUser.set(user);
       this._isAdmin.set(false);
       this._authError.set(null);
@@ -235,7 +242,32 @@ export class AuthService {
     }
   }
 
+  // shortcut: UI-only local role override with no real JWT; backend admin endpoints still return 401 without real Google sign-in
+  setDevRole(role: DevAuthRole, enabled: boolean = DEV_AUTH_ENABLED): void {
+    if (!enabled) {
+      return;
+    }
+    this._authError.set(null);
+    if (role === 'guest') {
+      this._isDevSession.set(false);
+      this._currentUser.set(null);
+      this._isAdmin.set(false);
+      return;
+    }
+    this._isDevSession.set(true);
+    this._currentUser.set({
+      id: `dev_${role}`,
+      name: role === 'admin' ? 'Dev Admin' : 'Dev User',
+      email: `${role}@localhost`,
+      idToken: '',
+    });
+    this._isAdmin.set(role === 'admin');
+  }
+
   getIdToken(): string | null {
+    if (this._isDevSession()) {
+      return null;
+    }
     const user = this._currentUser();
     if (!user?.idToken || this.isExpired(user.exp)) {
       if (user) {
@@ -283,6 +315,7 @@ export class AuthService {
   }
 
   signOut(): void {
+    this._isDevSession.set(false);
     this._currentUser.set(null);
     this._isAdmin.set(false);
     this._authError.set(null);

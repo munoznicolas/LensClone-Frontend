@@ -158,6 +158,34 @@
   color: var(--color-brand);
 }
 
+.dev-role-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0.2rem;
+  background: var(--color-bg);
+  border: 1px dashed var(--color-brand);
+  border-radius: var(--radius-pill);
+}
+
+.dev-role-btn {
+  padding: 0.3rem 0.65rem;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-pill);
+  color: var(--color-text-muted);
+  font-family: var(--font-display);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+}
+
+.dev-role-btn.active {
+  background: var(--color-brand);
+  color: var(--color-on-brand);
+  font-weight: var(--weight-semibold);
+}
+
 .profile-avatar-btn {
   width: 40px;
   height: 40px;

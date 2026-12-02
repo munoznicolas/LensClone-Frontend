@@ -19,6 +19,8 @@ const args = process.argv.slice(2);
 if (clientId) {
   args.push('--define', `__GOOGLE_CLIENT_ID__=${JSON.stringify(clientId)}`);
 }
+// Enable local role switcher only on `ng serve`; `ng build` folds it to false for dead-code elimination.
+args.push('--define', `__DEV_AUTH__=${args[0] === 'serve' ? 'true' : 'false'}`);
 
 const ngBin = require.resolve('@angular/cli/bin/ng.js');
 const result = spawnSync(process.execPath, [ngBin, ...args], { stdio: 'inherit' });

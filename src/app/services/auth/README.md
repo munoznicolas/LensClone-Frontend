@@ -17,6 +17,7 @@ The `AuthService` manages Google OIDC user session state, redirect callback vali
 - `handleOAuthRedirectCallback()`: Validates `#id_token` + `state` + `nonce`, strips the URL hash via `history.replaceState`, and initiates session + `/api/v1/auth/me` verification.
 - `getIdToken()`: Returns the active Google ID token if unexpired, otherwise signs out.
 - `verifyAdminStatus()`: Queries `/api/v1/auth/me` on the backend to update `isAdmin`.
+- `setDevRole(role, enabled?)`: Local `ng serve`-only in-memory role override (`guest` | `user` | `admin`) gated by build-time `--define __DEV_AUTH__` (`false` in `ng build`).
 - `signOut()`: Clears user, admin status, error state, and `localStorage`.
 
 ## Persistence & Access Control

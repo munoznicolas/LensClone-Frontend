@@ -216,4 +216,25 @@ describe('AuthService', () => {
     expect(service.currentUser()).toBeNull();
     expect(localStore.has('lens_clone_auth_v1')).toBe(false);
   });
+
+  it('should ignore setDevRole when disabled and switch in-memory roles when enabled', () => {
+    service.setDevRole('admin');
+    expect(service.isAuthenticated()).toBe(false);
+    expect(service.isAdmin()).toBe(false);
+
+    service.setDevRole('admin', true);
+    expect(service.isAuthenticated()).toBe(true);
+    expect(service.isAdmin()).toBe(true);
+    expect(service.getIdToken()).toBeNull();
+    expect(service.isAdmin()).toBe(true);
+    expect(localStore.has('lens_clone_auth_v1')).toBe(false);
+
+    service.setDevRole('user', true);
+    expect(service.isAuthenticated()).toBe(true);
+    expect(service.isAdmin()).toBe(false);
+
+    service.setDevRole('guest', true);
+    expect(service.isAuthenticated()).toBe(false);
+    expect(service.isAdmin()).toBe(false);
+  });
 });
