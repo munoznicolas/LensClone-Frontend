@@ -236,5 +236,35 @@ describe('AuthService', () => {
     service.setDevRole('guest', true);
     expect(service.isAuthenticated()).toBe(false);
     expect(service.isAdmin()).toBe(false);
+    expect(service.tenantId()).toBeNull();
+    expect(service.roles()).toEqual([]);
+  });
+
+  it('should hydrate tenantId and roles from /api/v1/auth/me and clear them on signOut', async () => {
+    const validToken = createJwt({
+      sub: 'sub_org_a',
+      email: 'mgr@orga.example.com',
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    });
+    service.handleGoogleCredential(validToken);
+    await Promise.resolve();
+
+    const req = httpMock.expectOne('https://api.example.com/api/v1/auth/me');
+    req.flush({
+      userId: 'sub_org_a',
+      email: 'mgr@orga.example.com',
+      isAdmin: true,
+      tenantId: 'org-alpha',
+      roles: ['OrgAdmin', 'StoreManager'],
+    });
+
+    expect(service.tenantId()).toBe('org-alpha');
+    expect(service.roles()).toEqual(['OrgAdmin', 'StoreManager']);
+    expect(service.hasRole('OrgAdmin')).toBe(true);
+    expect(service.hasRole('Analyst')).toBe(false);
+
+    service.signOut();
+    expect(service.tenantId()).toBeNull();
+    expect(service.roles()).toEqual([]);
   });
 });

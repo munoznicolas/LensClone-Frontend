@@ -68,4 +68,22 @@ describe('authInterceptor', () => {
 
     expect(authMock.signOut).toHaveBeenCalledTimes(1);
   });
+
+  it('should attach X-Correlation-Id and record forbidden access on 403', () => {
+    const recordForbiddenAccess = vi.fn();
+    (authMock as Record<string, unknown>)['recordForbiddenAccess'] = recordForbiddenAccess;
+
+    http.get('https://api.lensclone.example/api/v1/orgs/org-b/devices').subscribe({
+      error: () => {
+        // Expected 403
+      },
+    });
+
+    const req = httpMock.expectOne('https://api.lensclone.example/api/v1/orgs/org-b/devices');
+    expect(req.request.headers.get('X-Correlation-Id')).toBeTruthy();
+    req.flush('Forbidden', { status: 403, statusText: 'Forbidden' });
+
+    expect(recordForbiddenAccess).toHaveBeenCalledTimes(1);
+    expect(authMock.signOut).not.toHaveBeenCalled();
+  });
 });

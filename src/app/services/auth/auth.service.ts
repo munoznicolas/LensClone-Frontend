@@ -29,6 +29,8 @@ interface AuthMeResponse {
   email?: string | null;
   name?: string | null;
   isAdmin: boolean;
+  tenantId?: string | null;
+  roles?: string[] | null;
 }
 
 interface GoogleJwtPayload {
@@ -54,6 +56,8 @@ export class AuthService {
 
   private readonly _currentUser = signal<UserProfile | null>(null);
   private readonly _isAdmin = signal<boolean>(false);
+  private readonly _tenantId = signal<string | null>(null);
+  private readonly _roles = signal<string[]>([]);
   private readonly _authError = signal<string | null>(null);
   private readonly _isDevSession = signal<boolean>(false);
 
@@ -61,7 +65,19 @@ export class AuthService {
   readonly currentUser = computed(() => this._currentUser());
   readonly isAuthenticated = computed(() => this._currentUser() !== null);
   readonly isAdmin = this._isAdmin.asReadonly();
+  readonly tenantId = this._tenantId.asReadonly();
+  readonly roles = this._roles.asReadonly();
   readonly authError = this._authError.asReadonly();
+
+  hasRole(role: string): boolean {
+    return this._roles().some((r) => r.toLowerCase() === role.toLowerCase());
+  }
+
+  recordForbiddenAccess(message?: string): void {
+    this._authError.set(
+      message ?? 'Access denied (403): insufficient permissions for this organization resource.',
+    );
+  }
 
   constructor() {
     this.handleOAuthRedirectCallback();
@@ -229,6 +245,8 @@ export class AuthService {
       this._isDevSession.set(false);
       this._currentUser.set(user);
       this._isAdmin.set(false);
+      this._tenantId.set(null);
+      this._roles.set([]);
       this._authError.set(null);
       this.saveToStorage(user);
       queueMicrotask(() => this.verifyAdminStatus());
@@ -252,6 +270,8 @@ export class AuthService {
       this._isDevSession.set(false);
       this._currentUser.set(null);
       this._isAdmin.set(false);
+      this._tenantId.set(null);
+      this._roles.set([]);
       return;
     }
     this._isDevSession.set(true);
@@ -262,6 +282,8 @@ export class AuthService {
       idToken: '',
     });
     this._isAdmin.set(role === 'admin');
+    this._tenantId.set('default');
+    this._roles.set(role === 'admin' ? ['OrgAdmin'] : ['Analyst']);
   }
 
   getIdToken(): string | null {
@@ -302,6 +324,8 @@ export class AuthService {
       next: (res) => {
         if (this._currentUser()?.idToken !== token) return;
         this._isAdmin.set(res?.isAdmin === true);
+        this._tenantId.set(res?.tenantId ?? 'default');
+        this._roles.set(Array.isArray(res?.roles) ? [...res.roles] : []);
       },
       error: (err: unknown) => {
         if (this._currentUser()?.idToken !== token) return;
@@ -309,7 +333,12 @@ export class AuthService {
           this.signOut();
           return;
         }
+        if (err instanceof HttpErrorResponse && err.status === 403) {
+          this.recordForbiddenAccess();
+        }
         this._isAdmin.set(false);
+        this._tenantId.set(null);
+        this._roles.set([]);
       },
     });
   }
@@ -318,6 +347,8 @@ export class AuthService {
     this._isDevSession.set(false);
     this._currentUser.set(null);
     this._isAdmin.set(false);
+    this._tenantId.set(null);
+    this._roles.set([]);
     this._authError.set(null);
     this.saveToStorage(null);
   }
