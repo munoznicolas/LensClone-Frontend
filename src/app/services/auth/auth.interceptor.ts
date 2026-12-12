@@ -29,14 +29,27 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
   }
 
   const token = auth.getIdToken();
-  const outgoingReq = token
-    ? req.clone({ setHeaders: { Authorization: `Bearer ${token}` } })
-    : req;
+  const correlationId =
+    req.headers.get('X-Correlation-Id') ??
+    (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `corr-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`);
+
+  const headers: Record<string, string> = { 'X-Correlation-Id': correlationId };
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+
+  const outgoingReq = req.clone({ setHeaders: headers });
 
   return next(outgoingReq).pipe(
     catchError((error: unknown) => {
-      if (token && error instanceof HttpErrorResponse && error.status === 401) {
-        auth.signOut();
+      if (error instanceof HttpErrorResponse) {
+        if (token && error.status === 401) {
+          auth.signOut();
+        } else if (error.status === 403 && typeof auth.recordForbiddenAccess === 'function') {
+          auth.recordForbiddenAccess();
+        }
       }
       return throwError(() => error);
     }),
