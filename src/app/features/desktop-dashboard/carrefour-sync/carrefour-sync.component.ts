@@ -16,6 +16,7 @@ import {
   QuantityDictionaryEntryDto,
   SyncedProduct,
   TargetItemDto,
+  VtexCategoryDto,
 } from '../../../services/backend/price-api.service';
 import { DictionaryMatcherService } from '../../../services/text-detection/dictionary/dictionary-matcher.service';
 import { DictionarySyncService } from '../../../services/text-detection/dictionary/dictionary-sync.service';
@@ -55,6 +56,29 @@ export class CarrefourSyncComponent implements OnInit, OnDestroy {
   readonly newQuantityAliases = signal<string>('');
   readonly dictionaryAdminError = signal<string | null>(null);
 
+  readonly vtexCategories = signal<VtexCategoryDto[]>([]);
+  readonly vtexCategoriesLoading = signal<boolean>(false);
+  readonly vtexCategoriesError = signal<string | null>(null);
+  readonly manageVtexCategories = signal<boolean>(false);
+  readonly enabledVtexCategoriesCount = computed(
+    () => this.vtexCategories().filter((c) => c.enabled).length,
+  );
+  readonly allVtexCategoriesSelected = computed(
+    () =>
+      this.vtexCategories().length > 0 &&
+      this.enabledVtexCategoriesCount() === this.vtexCategories().length,
+  );
+  readonly enabledVtexCategorySlugs = computed(() =>
+    this.vtexCategories()
+      .filter((c) => c.enabled)
+      .map((c) => c.slug),
+  );
+  readonly newVtexCategorySlug = signal<string>('');
+  readonly newVtexCategoryName = signal<string>('');
+  readonly editingVtexCategorySlug = signal<string | null>(null);
+  readonly editVtexCategorySlug = signal<string>('');
+  readonly editVtexCategoryName = signal<string>('');
+
   readonly carrefourSyncing = signal<boolean>(false);
   readonly carrefourSyncJob = signal<CarrefourSyncJob | null>(null);
   readonly carrefourSyncResult = signal<CarrefourSyncResult | null>(null);
@@ -72,6 +96,7 @@ export class CarrefourSyncComponent implements OnInit, OnDestroy {
   readonly editUnit = signal<string>('');
   readonly savingProduct = signal<boolean>(false);
   readonly deletingProductName = signal<string | null>(null);
+  readonly deletingAllProducts = signal<boolean>(false);
 
   readonly filteredSyncedProducts = computed(() => {
     const query = this.productsSearch().trim().toLowerCase();
@@ -97,6 +122,7 @@ export class CarrefourSyncComponent implements OnInit, OnDestroy {
     await Promise.all([
       this.loadCarrefourSyncConfig(),
       this.loadTargetItems(),
+      this.loadVtexCategories(),
       this.loadOcrDictionaries(),
       this.loadSyncedProducts(),
     ]);
@@ -313,8 +339,148 @@ export class CarrefourSyncComponent implements OnInit, OnDestroy {
     }
   }
 
+  async loadVtexCategories(): Promise<void> {
+    if (!this.priceApi || typeof this.priceApi.getVtexCategories !== 'function') {
+      return;
+    }
+    this.vtexCategoriesLoading.set(true);
+    this.vtexCategoriesError.set(null);
+    try {
+      const categories = await firstValueFrom(this.priceApi.getVtexCategories());
+      this.vtexCategories.set(categories);
+    } catch (err) {
+      this.vtexCategoriesError.set(this.formatError(err));
+    } finally {
+      this.vtexCategoriesLoading.set(false);
+    }
+  }
+
+  async addVtexCategory(): Promise<void> {
+    const slug = this.newVtexCategorySlug().trim().toLowerCase();
+    const name = this.newVtexCategoryName().trim();
+    if (!slug || !this.priceApi || typeof this.priceApi.createVtexCategory !== 'function') {
+      return;
+    }
+
+    this.vtexCategoriesError.set(null);
+    try {
+      const created = await firstValueFrom(
+        this.priceApi.createVtexCategory({
+          slug,
+          name: name || undefined,
+        }),
+      );
+      const next = [...this.vtexCategories(), created].sort((a, b) =>
+        a.name.localeCompare(b.name),
+      );
+      this.vtexCategories.set(next);
+      this.newVtexCategorySlug.set('');
+      this.newVtexCategoryName.set('');
+    } catch (err) {
+      this.vtexCategoriesError.set(this.formatError(err));
+    }
+  }
+
+  startEditVtexCategory(category: VtexCategoryDto): void {
+    this.editingVtexCategorySlug.set(category.slug);
+    this.editVtexCategorySlug.set(category.slug);
+    this.editVtexCategoryName.set(category.name);
+    this.vtexCategoriesError.set(null);
+  }
+
+  cancelEditVtexCategory(): void {
+    this.editingVtexCategorySlug.set(null);
+  }
+
+  async saveVtexCategoryEdit(currentSlug: string): Promise<void> {
+    if (!this.priceApi || typeof this.priceApi.updateVtexCategory !== 'function') {
+      return;
+    }
+
+    const newSlug = this.editVtexCategorySlug().trim().toLowerCase();
+    const name = this.editVtexCategoryName().trim();
+    if (!newSlug) {
+      this.vtexCategoriesError.set('Category slug is required.');
+      return;
+    }
+
+    this.vtexCategoriesError.set(null);
+    try {
+      const updated = await firstValueFrom(
+        this.priceApi.updateVtexCategory(currentSlug, {
+          newSlug,
+          name: name || undefined,
+        }),
+      );
+      const next = this.vtexCategories()
+        .map((c) => (c.slug === currentSlug ? updated : c))
+        .sort((a, b) => a.name.localeCompare(b.name));
+      this.vtexCategories.set(next);
+      this.editingVtexCategorySlug.set(null);
+    } catch (err) {
+      this.vtexCategoriesError.set(this.formatError(err));
+    }
+  }
+
+  toggleVtexCategoryEnabled(category: VtexCategoryDto): void {
+    this.vtexCategoriesError.set(null);
+    const nextEnabled = !category.enabled;
+    this.vtexCategories.set(
+      this.vtexCategories().map((c) =>
+        c.slug === category.slug ? { ...c, enabled: nextEnabled } : c,
+      ),
+    );
+  }
+
+  toggleAllVtexCategories(): void {
+    const categories = this.vtexCategories();
+    if (categories.length === 0) {
+      return;
+    }
+    this.vtexCategoriesError.set(null);
+    const targetEnabled = !this.allVtexCategoriesSelected();
+    this.vtexCategories.set(categories.map((c) => ({ ...c, enabled: targetEnabled })));
+  }
+
+  toggleManageVtexCategories(): void {
+    this.manageVtexCategories.update((v) => !v);
+    this.editingVtexCategorySlug.set(null);
+    this.vtexCategoriesError.set(null);
+  }
+
+  async deleteVtexCategory(slug: string): Promise<void> {
+    if (!this.priceApi || typeof this.priceApi.deleteVtexCategory !== 'function') {
+      return;
+    }
+    this.vtexCategoriesError.set(null);
+    try {
+      await firstValueFrom(this.priceApi.deleteVtexCategory(slug));
+      const next = this.vtexCategories().filter((c) => c.slug !== slug);
+      this.vtexCategories.set(next);
+      if (this.editingVtexCategorySlug() === slug) {
+        this.editingVtexCategorySlug.set(null);
+      }
+    } catch (err) {
+      this.vtexCategoriesError.set(this.formatError(err));
+    }
+  }
+
+  isCategorySelected(rawList: string, slug: string): boolean {
+    const normalized = slug.trim().toLowerCase();
+    return this.parseCommaList(rawList, false).includes(normalized);
+  }
+
+  toggleCategoryInList(target: ReturnType<typeof signal<string>>, slug: string): void {
+    const normalized = slug.trim().toLowerCase();
+    const current = this.parseCommaList(target(), false);
+    const next = current.includes(normalized)
+      ? current.filter((c) => c !== normalized)
+      : [...current, normalized];
+    target.set(next.join(', '));
+  }
+
   hasTargetSyncItems(): boolean {
-    return this.targetItems().length > 0;
+    return this.enabledVtexCategoriesCount() > 0;
   }
 
   private formatError(err: unknown): string {
@@ -339,9 +505,9 @@ export class CarrefourSyncComponent implements OnInit, OnDestroy {
   private buildCarrefourSyncOptions(): CarrefourSyncOptionsPayload {
     return {
       province: this.syncProvince(),
-      targetItems: [...this.syncTargetItems()],
+      targetItems: [],
       maxResultsPerItem: Math.max(1, Math.min(50, Math.round(this.syncMaxResultsPerItem()))),
-      targetCategories: [],
+      targetCategories: [...this.enabledVtexCategorySlugs()],
     };
   }
 
@@ -413,7 +579,7 @@ export class CarrefourSyncComponent implements OnInit, OnDestroy {
         stage: 'Queued',
         progressPercent: 0,
         progressVersion: 0,
-        totalCategories: options.targetItems?.length ?? 0,
+        totalCategories: options.targetCategories?.length ?? 0,
         completedCategories: 0,
         estimatedRemainingSeconds: null,
         requestedAt: new Date().toISOString(),
@@ -477,6 +643,12 @@ export class CarrefourSyncComponent implements OnInit, OnDestroy {
   }
 
   private formatCategoryLabel(slug?: string | null): string {
+    if (slug) {
+      const matched = this.vtexCategories().find((c) => c.slug === slug);
+      if (matched) {
+        return matched.name;
+      }
+    }
     if (slug === 'carnes-y-pescados') {
       return this.i18n.t('debug.carrefourSync.catMeat');
     }
@@ -648,6 +820,27 @@ export class CarrefourSyncComponent implements OnInit, OnDestroy {
       this.productsError.set(this.i18n.t('dataSync.products.deleteError'));
     } finally {
       this.deletingProductName.set(null);
+    }
+  }
+
+  async deleteAllProducts(): Promise<void> {
+    if (!this.priceApi || typeof this.priceApi.deleteAllSyncedProducts !== 'function') return;
+    if (this.deletingAllProducts() || this.syncedProducts().length === 0) return;
+
+    this.deletingAllProducts.set(true);
+    this.productsError.set(null);
+    this.productsNotice.set(null);
+    try {
+      const res = await firstValueFrom(this.priceApi.deleteAllSyncedProducts());
+      this.syncedProducts.set([]);
+      this.editingProductName.set(null);
+      this.productsNotice.set(
+        `Deleted ${res.deletedProducts} products and ${res.deletedObservations} observations.`,
+      );
+    } catch {
+      this.productsError.set(this.i18n.t('dataSync.products.deleteError'));
+    } finally {
+      this.deletingAllProducts.set(false);
     }
   }
 }

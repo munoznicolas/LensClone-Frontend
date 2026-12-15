@@ -1,5 +1,6 @@
 @if (authService.isAdmin()) {
   <div class="data-sync-layout">
+  <div class="data-sync-sidebar">
   <section class="panel carrefour-sync">
     <div class="panel-header">
       <h2>{{ i18n.t('debug.carrefourSync.title') }}</h2>
@@ -21,7 +22,7 @@
         </select>
       </label>
       <label class="sync-field">
-        <span>{{ i18n.t('debug.carrefourSync.maxPerItemLabel') }}</span>
+        <span>Results / category</span>
         <input
           type="number"
           min="1"
@@ -36,197 +37,46 @@
     <div class="sync-items-section">
       <div class="sync-items-header">
         <span class="sync-categories-label">
-          {{ i18n.t('debug.carrefourSync.targetItemsLabel', { count: targetItems().length }) }}
+          Categories to Fetch ({{ enabledVtexCategoriesCount() }}/{{ vtexCategories().length }})
         </span>
-      </div>
-
-      <div class="sync-item-add-row">
-        <input
-          type="text"
-          class="sync-item-input"
-          [value]="newSyncItemInput()"
-          [disabled]="carrefourSyncing()"
-          [placeholder]="i18n.t('debug.carrefourSync.addItemPlaceholder')"
-          (input)="onNewSyncItemInput($event)"
-          (keydown.enter)="$event.preventDefault(); addSyncTargetItem()"
-        />
-        <input
-          type="text"
-          class="sync-item-input"
-          [value]="newSyncItemAliasesInput()"
-          [disabled]="carrefourSyncing()"
-          placeholder="Aliases (e.g. TOMATE, TOMATES)"
-          (input)="onTextSignalInput(newSyncItemAliasesInput, $event)"
-        />
-        <input
-          type="text"
-          class="sync-item-input"
-          [value]="newSyncItemCategoriesInput()"
-          [disabled]="carrefourSyncing()"
-          placeholder="Carrefour slugs (e.g. frutas-y-verduras)"
-          (input)="onTextSignalInput(newSyncItemCategoriesInput, $event)"
-        />
-        <button
-          type="button"
-          class="sync-add-btn"
-          [disabled]="carrefourSyncing() || !newSyncItemInput().trim()"
-          (click)="addSyncTargetItem()"
-        >
-          {{ i18n.t('debug.carrefourSync.addItemBtn') }}
-        </button>
-      </div>
-
-      @if (targetItemsError(); as itemErr) {
-        <p class="sync-error">{{ itemErr }}</p>
-      }
-
-      @if (targetItems().length > 0) {
-        <div class="sync-item-chips">
-          @for (item of targetItems(); track item.name) {
-            <span class="sync-item-chip">
-              <button
-                type="button"
-                class="sync-chip-edit"
-                [disabled]="carrefourSyncing()"
-                (click)="startEditTargetItem(item)"
-              >
-                {{ item.name }}
-                @if (item.categories.length > 0) {
-                  <small>({{ item.categories.join(', ') }})</small>
-                }
-              </button>
-              <button
-                type="button"
-                class="sync-chip-remove"
-                [disabled]="carrefourSyncing()"
-                [attr.aria-label]="i18n.t('debug.carrefourSync.removeItemTitle', { item: item.name })"
-                [attr.title]="i18n.t('debug.carrefourSync.removeItemTitle', { item: item.name })"
-                (click)="removeSyncTargetItem(item.name)"
-              >
-                ×
-              </button>
-            </span>
-          }
-        </div>
-
-        @if (editingTargetItemName(); as editName) {
-          <div class="sync-item-edit-box">
-            <strong>Edit {{ editName }}</strong>
-            <input
-              type="text"
-              class="sync-item-input"
-              [value]="editTargetItemAliases()"
-              placeholder="Aliases (comma-separated)"
-              (input)="onTextSignalInput(editTargetItemAliases, $event)"
-            />
-            <input
-              type="text"
-              class="sync-item-input"
-              [value]="editTargetItemCategories()"
-              placeholder="Carrefour category slugs (comma-separated)"
-              (input)="onTextSignalInput(editTargetItemCategories, $event)"
-            />
-            <button type="button" class="sync-add-btn" (click)="saveTargetItemEdit(editName)">
-              Save
-            </button>
-            <button type="button" class="sync-reset-btn" (click)="cancelEditTargetItem()">
-              Cancel
-            </button>
-          </div>
+        @if (vtexCategories().length > 0) {
+          <button
+            type="button"
+            class="sync-reset-btn"
+            [disabled]="carrefourSyncing()"
+            (click)="toggleAllVtexCategories()"
+          >
+            {{ allVtexCategoriesSelected() ? 'Deselect all' : 'Select all' }}
+          </button>
         }
+      </div>
+
+      @if (vtexCategoriesError(); as catErr) {
+        <p class="sync-error">{{ catErr }}</p>
+      }
+
+      @if (vtexCategories().length > 0) {
+        <div class="sync-category-checklist" role="group" aria-label="VTEX Categories">
+          @for (cat of vtexCategories(); track cat.slug) {
+            <div class="sync-category-check-item">
+              <label class="sync-category-check-label">
+                <input
+                  type="checkbox"
+                  [checked]="cat.enabled"
+                  [disabled]="carrefourSyncing()"
+                  (change)="toggleVtexCategoryEnabled(cat)"
+                />
+                <span class="sync-category-name">{{ cat.name }}</span>
+              </label>
+            </div>
+          }
+        </div>
       } @else {
-        <p class="sync-empty-items">{{ i18n.t('debug.carrefourSync.emptyItemsHint') }}</p>
-      }
-    </div>
-
-    <div class="sync-items-section">
-      <div class="sync-items-header">
-        <span class="sync-categories-label">OCR Dictionaries (Cached 7 days)</span>
-      </div>
-      @if (dictionaryAdminError(); as dictErr) {
-        <p class="sync-error">{{ dictErr }}</p>
-      }
-      <div class="sync-item-add-row">
-        <input
-          type="text"
-          class="sync-item-input"
-          [value]="newHeaderCategory()"
-          placeholder="Header category (e.g. OFERTA)"
-          (input)="onTextSignalInput(newHeaderCategory, $event)"
-        />
-        <input
-          type="text"
-          class="sync-item-input"
-          [value]="newHeaderAliases()"
-          placeholder="Aliases (e.g. OFERTA, PROMO)"
-          (input)="onTextSignalInput(newHeaderAliases, $event)"
-        />
-        <button
-          type="button"
-          class="sync-add-btn"
-          [disabled]="!newHeaderCategory().trim() || !newHeaderAliases().trim()"
-          (click)="saveHeaderEntry()"
-        >
-          Save Header
-        </button>
-      </div>
-      @if (headerEntries().length > 0) {
-        <div class="sync-item-chips">
-          @for (h of headerEntries(); track h.category) {
-            <span class="sync-item-chip">
-              <span>{{ h.category }} ({{ h.aliases.length }})</span>
-              <button type="button" class="sync-chip-remove" (click)="deleteHeaderEntry(h.category)">
-                ×
-              </button>
-            </span>
-          }
-        </div>
+        <p class="sync-empty-items">No VTEX categories configured.</p>
       }
 
-      <div class="sync-item-add-row">
-        <input
-          type="number"
-          step="0.01"
-          min="0.01"
-          class="sync-item-input"
-          [value]="newQuantityValue()"
-          placeholder="Quantity (e.g. 0.5)"
-          (input)="onTextSignalInput(newQuantityValue, $event)"
-        />
-        <input
-          type="text"
-          class="sync-item-input"
-          [value]="newQuantityUnit()"
-          placeholder="Unit (e.g. kg)"
-          (input)="onTextSignalInput(newQuantityUnit, $event)"
-        />
-        <input
-          type="text"
-          class="sync-item-input"
-          [value]="newQuantityAliases()"
-          placeholder="Aliases (e.g. 1/2 KG, 500G)"
-          (input)="onTextSignalInput(newQuantityAliases, $event)"
-        />
-        <button
-          type="button"
-          class="sync-add-btn"
-          [disabled]="!newQuantityValue().trim() || !newQuantityAliases().trim()"
-          (click)="saveQuantityEntry()"
-        >
-          Save Qty
-        </button>
-      </div>
-      @if (quantityEntries().length > 0) {
-        <div class="sync-item-chips">
-          @for (q of quantityEntries(); track q.quantity) {
-            <span class="sync-item-chip">
-              <span>{{ q.quantity }} {{ q.unit }} ({{ q.aliases.length }})</span>
-              <button type="button" class="sync-chip-remove" (click)="deleteQuantityEntry(q.quantity)">
-                ×
-              </button>
-            </span>
-          }
-        </div>
+      @if (vtexCategories().length > 0 && enabledVtexCategoriesCount() === 0) {
+        <p class="sync-empty-items">Select at least one category to sync.</p>
       }
     </div>
 
@@ -307,6 +157,116 @@
     }
   </section>
 
+  <!-- OCR Dictionaries (separate card) -->
+  <section class="panel ocr-dictionaries">
+    <div class="panel-header">
+      <h2>OCR Dictionaries</h2>
+      <small class="sync-muted-note">Cached 7 days</small>
+    </div>
+
+    @if (dictionaryAdminError(); as dictErr) {
+      <p class="sync-error">{{ dictErr }}</p>
+    }
+
+    <div class="sync-items-section">
+      <div class="sync-items-header">
+        <span class="sync-categories-label">Header keywords</span>
+      </div>
+      <div class="sync-form-stack">
+        <div class="sync-item-add-row">
+          <input
+            type="text"
+            class="sync-item-input"
+            [value]="newHeaderCategory()"
+            placeholder="Header (e.g. OFERTA)"
+            (input)="onTextSignalInput(newHeaderCategory, $event)"
+          />
+          <button
+            type="button"
+            class="sync-add-btn"
+            [disabled]="!newHeaderCategory().trim() || !newHeaderAliases().trim()"
+            (click)="saveHeaderEntry()"
+          >
+            Save
+          </button>
+        </div>
+        <input
+          type="text"
+          class="sync-item-input"
+          [value]="newHeaderAliases()"
+          placeholder="Aliases (e.g. OFERTA, PROMO)"
+          (input)="onTextSignalInput(newHeaderAliases, $event)"
+        />
+      </div>
+      @if (headerEntries().length > 0) {
+        <div class="sync-item-chips">
+          @for (h of headerEntries(); track h.category) {
+            <span class="sync-item-chip">
+              <span>{{ h.category }} ({{ h.aliases.length }})</span>
+              <button type="button" class="sync-chip-remove" (click)="deleteHeaderEntry(h.category)">
+                ×
+              </button>
+            </span>
+          }
+        </div>
+      }
+    </div>
+
+    <div class="sync-items-section">
+      <div class="sync-items-header">
+        <span class="sync-categories-label">Quantity units</span>
+      </div>
+      <div class="sync-form-stack">
+        <div class="sync-item-add-row">
+          <input
+            type="number"
+            step="0.01"
+            min="0.01"
+            class="sync-item-input"
+            [value]="newQuantityValue()"
+            placeholder="Qty (e.g. 0.5)"
+            (input)="onTextSignalInput(newQuantityValue, $event)"
+          />
+          <input
+            type="text"
+            class="sync-item-input sync-unit-input"
+            [value]="newQuantityUnit()"
+            placeholder="Unit (kg)"
+            (input)="onTextSignalInput(newQuantityUnit, $event)"
+          />
+          <button
+            type="button"
+            class="sync-add-btn"
+            [disabled]="!newQuantityValue().trim() || !newQuantityAliases().trim()"
+            (click)="saveQuantityEntry()"
+          >
+            Save
+          </button>
+        </div>
+        <input
+          type="text"
+          class="sync-item-input"
+          [value]="newQuantityAliases()"
+          placeholder="Aliases (e.g. 1/2 KG, 500G)"
+          (input)="onTextSignalInput(newQuantityAliases, $event)"
+        />
+      </div>
+      @if (quantityEntries().length > 0) {
+        <div class="sync-item-chips">
+          @for (q of quantityEntries(); track q.quantity) {
+            <span class="sync-item-chip">
+              <span>{{ q.quantity }} {{ q.unit }} ({{ q.aliases.length }})</span>
+              <button type="button" class="sync-chip-remove" (click)="deleteQuantityEntry(q.quantity)">
+                ×
+              </button>
+            </span>
+          }
+        </div>
+      }
+    </div>
+  </section>
+  </div>
+
   <!-- Synced Products Management -->
   <section class="panel synced-products">
     <div class="panel-header">
@@ -322,10 +282,18 @@
         <button
           type="button"
           class="sync-add-btn"
-          [disabled]="productsLoading()"
+          [disabled]="productsLoading() || deletingAllProducts()"
           (click)="loadSyncedProducts()"
         >
           {{ i18n.t('dataSync.products.refresh') }}
+        </button>
+        <button
+          type="button"
+          class="row-btn row-btn-danger"
+          [disabled]="productsLoading() || deletingAllProducts() || syncedProducts().length === 0"
+          (click)="deleteAllProducts()"
+        >
+          {{ deletingAllProducts() ? 'Deleting...' : 'Delete all' }}
         </button>
       </div>
     </div>

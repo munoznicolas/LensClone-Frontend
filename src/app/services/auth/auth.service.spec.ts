@@ -76,7 +76,7 @@ describe('AuthService', () => {
 
   it('should report error when GOOGLE_CLIENT_ID placeholder is unconfigured', () => {
     const navigate = vi.fn();
-    service.signInWithGoogle(navigate);
+    service.signInWithGoogle(navigate, 'YOUR_GOOGLE_CLIENT_ID.apps.googleusercontent.com');
 
     expect(navigate).not.toHaveBeenCalled();
     expect(service.authError()).toContain('Client ID is not configured');

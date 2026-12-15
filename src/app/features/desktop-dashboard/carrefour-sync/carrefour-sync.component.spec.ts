@@ -24,12 +24,18 @@ describe('CarrefourSyncComponent', () => {
     getSyncedProducts: ReturnType<typeof vi.fn>;
     updateSyncedProduct: ReturnType<typeof vi.fn>;
     deleteSyncedProduct: ReturnType<typeof vi.fn>;
+    deleteAllSyncedProducts: ReturnType<typeof vi.fn>;
     getTargetItems: ReturnType<typeof vi.fn>;
     createTargetItem: ReturnType<typeof vi.fn>;
     updateTargetItem: ReturnType<typeof vi.fn>;
     deleteTargetItem: ReturnType<typeof vi.fn>;
     getHeaderDictionary: ReturnType<typeof vi.fn>;
     getQuantityDictionary: ReturnType<typeof vi.fn>;
+    getVtexCategories: ReturnType<typeof vi.fn>;
+    createVtexCategory: ReturnType<typeof vi.fn>;
+    updateVtexCategory: ReturnType<typeof vi.fn>;
+    setAllVtexCategoriesEnabled: ReturnType<typeof vi.fn>;
+    deleteVtexCategory: ReturnType<typeof vi.fn>;
   };
   let isAdminSignal: ReturnType<typeof signal<boolean>>;
 
@@ -77,6 +83,9 @@ describe('CarrefourSyncComponent', () => {
       deleteSyncedProduct: vi.fn().mockImplementation((productName: string) =>
         of({ productName, deletedObservations: 3 }),
       ),
+      deleteAllSyncedProducts: vi.fn().mockReturnValue(
+        of({ deletedProducts: 1, deletedObservations: 2 }),
+      ),
       getTargetItems: vi.fn().mockReturnValue(
         of([
           { name: 'TOMATE', aliases: ['TOMATE', 'TOMATES'], categories: ['frutas-y-verduras'] },
@@ -100,6 +109,25 @@ describe('CarrefourSyncComponent', () => {
       deleteTargetItem: vi.fn().mockReturnValue(of(void 0)),
       getHeaderDictionary: vi.fn().mockReturnValue(of([])),
       getQuantityDictionary: vi.fn().mockReturnValue(of([])),
+      getVtexCategories: vi.fn().mockReturnValue(
+        of([
+          { slug: 'carnes-y-pescados', name: 'Carnes y Pescados', enabled: true },
+          { slug: 'frutas-y-verduras', name: 'Frutas y Verduras', enabled: true },
+        ]),
+      ),
+      createVtexCategory: vi.fn().mockImplementation((payload) =>
+        of({ slug: payload.slug, name: payload.name ?? payload.slug, enabled: payload.enabled ?? true }),
+      ),
+      updateVtexCategory: vi.fn().mockImplementation((slug, payload) =>
+        of({ slug: payload.newSlug ?? slug, name: payload.name ?? slug, enabled: payload.enabled ?? true }),
+      ),
+      setAllVtexCategoriesEnabled: vi.fn().mockImplementation((enabled: boolean) =>
+        of([
+          { slug: 'carnes-y-pescados', name: 'Carnes y Pescados', enabled },
+          { slug: 'frutas-y-verduras', name: 'Frutas y Verduras', enabled },
+        ]),
+      ),
+      deleteVtexCategory: vi.fn().mockReturnValue(of(void 0)),
     };
 
     isAdminSignal = signal(true);
@@ -154,9 +182,9 @@ describe('CarrefourSyncComponent', () => {
 
     expect(priceApiMock.syncCarrefour).toHaveBeenCalledWith({
       province: 'MZA',
-      targetItems: ['TOMATE', 'ASADO'],
+      targetItems: [],
       maxResultsPerItem: 8,
-      targetCategories: [],
+      targetCategories: ['carnes-y-pescados', 'frutas-y-verduras'],
     });
     const panelText = (fixture.nativeElement as HTMLElement).querySelector('.carrefour-sync')?.textContent;
     expect(panelText).toContain('4 / 6');
@@ -290,8 +318,10 @@ describe('CarrefourSyncComponent', () => {
     expect(component.carrefourSyncing()).toBe(false);
   });
 
-  it('should block triggerCarrefourSync when target items list is empty', async () => {
-    component.targetItems.set([]);
+  it('should block triggerCarrefourSync when no VTEX categories are enabled', async () => {
+    component.vtexCategories.set([
+      { slug: 'frutas-y-verduras', name: 'Frutas y Verduras', enabled: false },
+    ]);
 
     await component.triggerCarrefourSync();
     expect(priceApiMock.syncCarrefour).not.toHaveBeenCalled();
@@ -330,5 +360,62 @@ describe('CarrefourSyncComponent', () => {
     expect(priceApiMock.deleteSyncedProduct).toHaveBeenCalledWith('TOMATE');
     expect(component.syncedProducts().map((p) => p.productName)).toEqual(['ASADO']);
     expect(component.productsNotice()).toContain('3');
+
+    await component.deleteAllProducts();
+    fixture.detectChanges();
+
+    expect(priceApiMock.deleteAllSyncedProducts).toHaveBeenCalledTimes(1);
+    expect(component.syncedProducts()).toEqual([]);
+    expect(component.productsNotice()).toContain('1');
+  });
+
+  it('should toggle VTEX category checkboxes locally without API calls and pass selected categories on sync', async () => {
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(component.vtexCategories().length).toBe(2);
+    expect(component.enabledVtexCategorySlugs()).toEqual(['carnes-y-pescados', 'frutas-y-verduras']);
+
+    // Uncheck one category via checkbox (no HTTP request)
+    component.toggleVtexCategoryEnabled(component.vtexCategories()[0]);
+    expect(priceApiMock.updateVtexCategory).not.toHaveBeenCalled();
+    expect(component.enabledVtexCategorySlugs()).toEqual(['frutas-y-verduras']);
+
+    // Sync sends only the checked category
+    priceApiMock.syncCarrefour.mockReturnValue(
+      of({
+        mode: 'completed',
+        result: {
+          storesDiscovered: 1,
+          storesSynced: 1,
+          productsUpserted: 5,
+          observationsCreated: 5,
+          errors: [],
+          duration: '00:00:01',
+        },
+      }),
+    );
+    await component.triggerCarrefourSync();
+    expect(priceApiMock.syncCarrefour).toHaveBeenCalledWith(
+      expect.objectContaining({
+        targetCategories: ['frutas-y-verduras'],
+      }),
+    );
+
+    // Uncheck the last remaining category -> sync is blocked
+    component.toggleVtexCategoryEnabled(component.vtexCategories()[1]);
+    expect(component.enabledVtexCategoriesCount()).toBe(0);
+    expect(component.hasTargetSyncItems()).toBe(false);
+
+    // Select all / Deselect all locally without HTTP requests
+    component.toggleAllVtexCategories();
+    expect(priceApiMock.setAllVtexCategoriesEnabled).not.toHaveBeenCalled();
+    expect(component.allVtexCategoriesSelected()).toBe(true);
+    expect(component.enabledVtexCategoriesCount()).toBe(2);
+
+    component.toggleAllVtexCategories();
+    expect(priceApiMock.setAllVtexCategoriesEnabled).not.toHaveBeenCalled();
+    expect(component.allVtexCategoriesSelected()).toBe(false);
+    expect(component.enabledVtexCategoriesCount()).toBe(0);
   });
 });

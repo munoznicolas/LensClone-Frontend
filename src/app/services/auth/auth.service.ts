@@ -3,13 +3,10 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { SettingsService } from '../settings/settings.service';
 import { I18nService } from '../i18n/i18n.service';
 
-declare const __GOOGLE_CLIENT_ID__: string | undefined;
 declare const __DEV_AUTH__: boolean | undefined;
 
 export const GOOGLE_CLIENT_ID =
-  typeof __GOOGLE_CLIENT_ID__ !== 'undefined' && __GOOGLE_CLIENT_ID__
-    ? __GOOGLE_CLIENT_ID__
-    : 'YOUR_GOOGLE_CLIENT_ID.apps.googleusercontent.com';
+  '550942587130-4htoafb4821gkeemu8kafa69ed0e6b3o.apps.googleusercontent.com';
 export const DEV_AUTH_ENABLED = typeof __DEV_AUTH__ !== 'undefined' && __DEV_AUTH__ === true;
 export const GOOGLE_OIDC_AUTHORIZE_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 

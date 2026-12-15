@@ -59,6 +59,26 @@ export interface UpdateTargetItemPayload {
   categories?: string[];
 }
 
+export interface VtexCategoryDto {
+  slug: string;
+  name: string;
+  enabled: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface CreateVtexCategoryPayload {
+  slug: string;
+  name?: string;
+  enabled?: boolean;
+}
+
+export interface UpdateVtexCategoryPayload {
+  newSlug?: string;
+  name?: string;
+  enabled?: boolean;
+}
+
 export interface HeaderDictionaryEntryDto {
   category: string;
   aliases: string[];
@@ -104,6 +124,11 @@ export interface UpdateSyncedProductPayload {
 
 export interface DeleteSyncedProductResponse {
   productName: string;
+  deletedObservations: number;
+}
+
+export interface DeleteAllSyncedProductsResponse {
+  deletedProducts: number;
   deletedObservations: number;
 }
 
@@ -299,6 +324,18 @@ export class PriceApiService {
       `/api/v1/stores/products?productName=${encodeURIComponent(productName)}`,
     );
     return this.http.delete<DeleteSyncedProductResponse>(url);
+  }
+
+  /**
+   * Delete all synced catalog products and cascade-delete their price observations. Restricted to admins.
+   */
+  deleteAllSyncedProducts(): Observable<DeleteAllSyncedProductsResponse> {
+    if (!this.auth.isAdmin()) {
+      return throwError(() => new Error('Admin access required.'));
+    }
+
+    const url = this.resolveBackendEndpoint('/api/v1/stores/products/all');
+    return this.http.delete<DeleteAllSyncedProductsResponse>(url);
   }
 
   /**
@@ -708,6 +745,51 @@ export class PriceApiService {
     }
     return this.http.delete<void>(
       this.resolveBackendEndpoint(`/api/v1/dictionaries/quantities/${encodeURIComponent(String(quantity))}`),
+    );
+  }
+
+  getVtexCategories(): Observable<VtexCategoryDto[]> {
+    return this.http.get<VtexCategoryDto[]>(
+      this.resolveBackendEndpoint('/api/v1/vtex-categories'),
+    );
+  }
+
+  createVtexCategory(payload: CreateVtexCategoryPayload): Observable<VtexCategoryDto> {
+    if (!this.auth.isAdmin()) {
+      return throwError(() => new Error('Admin access required.'));
+    }
+    return this.http.post<VtexCategoryDto>(
+      this.resolveBackendEndpoint('/api/v1/vtex-categories'),
+      payload,
+    );
+  }
+
+  updateVtexCategory(slug: string, payload: UpdateVtexCategoryPayload): Observable<VtexCategoryDto> {
+    if (!this.auth.isAdmin()) {
+      return throwError(() => new Error('Admin access required.'));
+    }
+    return this.http.put<VtexCategoryDto>(
+      this.resolveBackendEndpoint(`/api/v1/vtex-categories/${encodeURIComponent(slug)}`),
+      payload,
+    );
+  }
+
+  setAllVtexCategoriesEnabled(enabled: boolean): Observable<VtexCategoryDto[]> {
+    if (!this.auth.isAdmin()) {
+      return throwError(() => new Error('Admin access required.'));
+    }
+    return this.http.put<VtexCategoryDto[]>(
+      this.resolveBackendEndpoint('/api/v1/vtex-categories/bulk-enabled'),
+      { enabled },
+    );
+  }
+
+  deleteVtexCategory(slug: string): Observable<void> {
+    if (!this.auth.isAdmin()) {
+      return throwError(() => new Error('Admin access required.'));
+    }
+    return this.http.delete<void>(
+      this.resolveBackendEndpoint(`/api/v1/vtex-categories/${encodeURIComponent(slug)}`),
     );
   }
 }
