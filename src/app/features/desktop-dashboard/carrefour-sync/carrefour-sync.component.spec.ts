@@ -24,6 +24,12 @@ describe('CarrefourSyncComponent', () => {
     getSyncedProducts: ReturnType<typeof vi.fn>;
     updateSyncedProduct: ReturnType<typeof vi.fn>;
     deleteSyncedProduct: ReturnType<typeof vi.fn>;
+    getTargetItems: ReturnType<typeof vi.fn>;
+    createTargetItem: ReturnType<typeof vi.fn>;
+    updateTargetItem: ReturnType<typeof vi.fn>;
+    deleteTargetItem: ReturnType<typeof vi.fn>;
+    getHeaderDictionary: ReturnType<typeof vi.fn>;
+    getQuantityDictionary: ReturnType<typeof vi.fn>;
   };
   let isAdminSignal: ReturnType<typeof signal<boolean>>;
 
@@ -71,6 +77,29 @@ describe('CarrefourSyncComponent', () => {
       deleteSyncedProduct: vi.fn().mockImplementation((productName: string) =>
         of({ productName, deletedObservations: 3 }),
       ),
+      getTargetItems: vi.fn().mockReturnValue(
+        of([
+          { name: 'TOMATE', aliases: ['TOMATE', 'TOMATES'], categories: ['frutas-y-verduras'] },
+          { name: 'PAPA', aliases: ['PAPA', 'PAPAS'], categories: ['frutas-y-verduras'] },
+        ]),
+      ),
+      createTargetItem: vi.fn().mockImplementation((payload) =>
+        of({
+          name: payload.name,
+          aliases: payload.aliases?.length ? payload.aliases : [payload.name],
+          categories: payload.categories ?? [],
+        }),
+      ),
+      updateTargetItem: vi.fn().mockImplementation((name, payload) =>
+        of({
+          name,
+          aliases: payload.aliases ?? [name],
+          categories: payload.categories ?? [],
+        }),
+      ),
+      deleteTargetItem: vi.fn().mockReturnValue(of(void 0)),
+      getHeaderDictionary: vi.fn().mockReturnValue(of([])),
+      getQuantityDictionary: vi.fn().mockReturnValue(of([])),
     };
 
     isAdminSignal = signal(true);
@@ -115,8 +144,10 @@ describe('CarrefourSyncComponent', () => {
 
     component.syncProvince.set('MZA');
     component.syncMaxResultsPerItem.set(8);
-    component.syncTargetItems.set(['TOMATE', 'ASADO']);
-    component.syncProduce.set(false);
+    component.targetItems.set([
+      { name: 'TOMATE', aliases: ['TOMATE'], categories: ['frutas-y-verduras'] },
+      { name: 'ASADO', aliases: ['ASADO'], categories: ['carnes-y-pescados'] },
+    ]);
 
     await component.triggerCarrefourSync();
     fixture.detectChanges();
@@ -125,7 +156,7 @@ describe('CarrefourSyncComponent', () => {
       province: 'MZA',
       targetItems: ['TOMATE', 'ASADO'],
       maxResultsPerItem: 8,
-      targetCategories: ['carnes-y-pescados'],
+      targetCategories: [],
     });
     const panelText = (fixture.nativeElement as HTMLElement).querySelector('.carrefour-sync')?.textContent;
     expect(panelText).toContain('4 / 6');
@@ -133,21 +164,24 @@ describe('CarrefourSyncComponent', () => {
     expect(panelText).toContain('100');
   });
 
-  it('should add, remove, and reset editable VTEX target items and persist config', () => {
-    component.syncTargetItems.set(['TOMATE']);
+  it('should add, update, and delete DB-backed target items', async () => {
+    component.targetItems.set([{ name: 'TOMATE', aliases: ['TOMATE'], categories: [] }]);
     component.newSyncItemInput.set('  palta ');
-    component.addSyncTargetItem();
+    component.newSyncItemAliasesInput.set('PALTA, PALTAS');
+    component.newSyncItemCategoriesInput.set('frutas-y-verduras');
+    await component.addSyncTargetItem();
 
-    expect(component.syncTargetItems()).toEqual(['TOMATE', 'PALTA']);
+    expect(priceApiMock.createTargetItem).toHaveBeenCalledWith({
+      name: 'PALTA',
+      aliases: ['PALTA', 'PALTAS'],
+      categories: ['frutas-y-verduras'],
+    });
+    expect(component.syncTargetItems()).toEqual(['PALTA', 'TOMATE']);
     expect(component.newSyncItemInput()).toBe('');
-    expect(priceApiMock.saveCarrefourSyncConfig).toHaveBeenCalled();
 
-    component.removeSyncTargetItem('TOMATE');
+    await component.removeSyncTargetItem('TOMATE');
+    expect(priceApiMock.deleteTargetItem).toHaveBeenCalledWith('TOMATE');
     expect(component.syncTargetItems()).toEqual(['PALTA']);
-
-    component.resetSyncTargetItems();
-    expect(component.syncTargetItems()).toContain('TOMATE');
-    expect(component.syncTargetItems()).toContain('MORRON');
   });
 
   it('should stream async queued job stage progress and ETA until Completed and display final counts', async () => {
@@ -257,7 +291,7 @@ describe('CarrefourSyncComponent', () => {
   });
 
   it('should block triggerCarrefourSync when target items list is empty', async () => {
-    component.syncTargetItems.set([]);
+    component.targetItems.set([]);
 
     await component.triggerCarrefourSync();
     expect(priceApiMock.syncCarrefour).not.toHaveBeenCalled();

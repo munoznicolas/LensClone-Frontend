@@ -7,6 +7,7 @@ import { TrackerService } from '../text-detection/tracking/tracker.service';
 import { DetectorCropperService } from '../text-detection/cropper/cropper.service';
 import { RecognitionService } from '../text-detection/recognition/recognition.service';
 import { DictionaryMatcherService } from '../text-detection/dictionary/dictionary-matcher.service';
+import { DictionarySyncService } from '../text-detection/dictionary/dictionary-sync.service';
 import { LineGroupingService } from '../text-detection/line-grouping/line-grouping.service';
 import { OfferExtractorService } from '../text-detection/offer-extraction/offer-extractor.service';
 
@@ -55,6 +56,10 @@ describe('PipelineService', () => {
         { provide: DictionaryMatcherService, useValue: dictionaryMock },
         { provide: LineGroupingService, useValue: lineGroupingMock },
         { provide: OfferExtractorService, useValue: offerExtractorMock },
+        {
+          provide: DictionarySyncService,
+          useValue: { loadAll: vi.fn().mockResolvedValue({ targetItems: [], headers: [], quantities: [] }) },
+        },
       ],
     });
 

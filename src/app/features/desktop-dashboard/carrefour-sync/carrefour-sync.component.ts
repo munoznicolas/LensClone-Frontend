@@ -11,13 +11,14 @@ import {
   CarrefourSyncJob,
   CarrefourSyncOptionsPayload,
   CarrefourSyncResult,
+  HeaderDictionaryEntryDto,
   PriceApiService,
+  QuantityDictionaryEntryDto,
   SyncedProduct,
+  TargetItemDto,
 } from '../../../services/backend/price-api.service';
-import {
-  DEFAULT_GROCERY_WORDS,
-  DictionaryMatcherService,
-} from '../../../services/text-detection/dictionary/dictionary-matcher.service';
+import { DictionaryMatcherService } from '../../../services/text-detection/dictionary/dictionary-matcher.service';
+import { DictionarySyncService } from '../../../services/text-detection/dictionary/dictionary-sync.service';
 import { I18nService } from '../../../services/i18n/i18n.service';
 
 @Component({
@@ -34,10 +35,26 @@ export class CarrefourSyncComponent implements OnInit, OnDestroy {
   readonly argentinaProvinces = ARGENTINA_PROVINCES;
   readonly syncProvince = signal<string>(DEFAULT_ARGENTINA_PROVINCE);
   readonly syncMaxResultsPerItem = signal<number>(5);
-  readonly syncTargetItems = signal<string[]>([...DEFAULT_GROCERY_WORDS]);
+  readonly targetItems = signal<TargetItemDto[]>([]);
+  readonly syncTargetItems = computed(() => this.targetItems().map((t) => t.name));
   readonly newSyncItemInput = signal<string>('');
-  readonly syncMeat = signal<boolean>(true);
-  readonly syncProduce = signal<boolean>(true);
+  readonly newSyncItemAliasesInput = signal<string>('');
+  readonly newSyncItemCategoriesInput = signal<string>('');
+  readonly editingTargetItemName = signal<string | null>(null);
+  readonly editTargetItemAliases = signal<string>('');
+  readonly editTargetItemCategories = signal<string>('');
+  readonly targetItemsError = signal<string | null>(null);
+  readonly targetItemsLoading = signal<boolean>(false);
+
+  readonly headerEntries = signal<HeaderDictionaryEntryDto[]>([]);
+  readonly newHeaderCategory = signal<string>('');
+  readonly newHeaderAliases = signal<string>('');
+  readonly quantityEntries = signal<QuantityDictionaryEntryDto[]>([]);
+  readonly newQuantityValue = signal<string>('');
+  readonly newQuantityUnit = signal<string>('kg');
+  readonly newQuantityAliases = signal<string>('');
+  readonly dictionaryAdminError = signal<string | null>(null);
+
   readonly carrefourSyncing = signal<boolean>(false);
   readonly carrefourSyncJob = signal<CarrefourSyncJob | null>(null);
   readonly carrefourSyncResult = signal<CarrefourSyncResult | null>(null);
@@ -70,13 +87,19 @@ export class CarrefourSyncComponent implements OnInit, OnDestroy {
 
   private readonly priceApi = inject(PriceApiService, { optional: true });
   private readonly dictionaryMatcher = inject(DictionaryMatcherService, { optional: true });
+  private readonly dictionarySync = inject(DictionarySyncService, { optional: true });
   private syncStreamSub?: Subscription;
 
   async ngOnInit(): Promise<void> {
     if (!this.authService.isAdmin()) {
       return;
     }
-    await Promise.all([this.loadCarrefourSyncConfig(), this.loadSyncedProducts()]);
+    await Promise.all([
+      this.loadCarrefourSyncConfig(),
+      this.loadTargetItems(),
+      this.loadOcrDictionaries(),
+      this.loadSyncedProducts(),
+    ]);
   }
 
   ngOnDestroy(): void {
@@ -102,50 +125,223 @@ export class CarrefourSyncComponent implements OnInit, OnDestroy {
     this.newSyncItemInput.set((event.target as HTMLInputElement).value);
   }
 
-  addSyncTargetItem(): void {
+  onTextSignalInput(target: ReturnType<typeof signal<string>>, event: Event): void {
+    target.set((event.target as HTMLInputElement).value);
+  }
+
+  async loadTargetItems(): Promise<void> {
+    if (!this.priceApi || typeof this.priceApi.getTargetItems !== 'function') {
+      return;
+    }
+    this.targetItemsLoading.set(true);
+    this.targetItemsError.set(null);
+    try {
+      const items = await firstValueFrom(this.priceApi.getTargetItems());
+      this.targetItems.set(items);
+      this.dictionaryMatcher?.setTargetItems(items);
+    } catch (err) {
+      this.targetItemsError.set(this.formatError(err));
+    } finally {
+      this.targetItemsLoading.set(false);
+    }
+  }
+
+  async addSyncTargetItem(): Promise<void> {
     const raw = this.newSyncItemInput().trim().toUpperCase();
-    if (!raw) return;
+    if (!raw || !this.priceApi || typeof this.priceApi.createTargetItem !== 'function') return;
 
-    const current = this.syncTargetItems();
-    if (!current.includes(raw)) {
-      const updated = [...current, raw];
-      this.syncTargetItems.set(updated);
-      this.dictionaryMatcher?.setAdditionalProducts(updated);
-      this.persistCarrefourSyncConfig();
+    this.targetItemsError.set(null);
+    const aliases = this.parseCommaList(this.newSyncItemAliasesInput(), true);
+    const categories = this.parseCommaList(this.newSyncItemCategoriesInput(), false);
+
+    try {
+      const created = await firstValueFrom(
+        this.priceApi.createTargetItem({ name: raw, aliases, categories }),
+      );
+      const updated = [...this.targetItems(), created].sort((a, b) =>
+        a.name.localeCompare(b.name),
+      );
+      this.targetItems.set(updated);
+      this.dictionaryMatcher?.setTargetItems(updated);
+      this.newSyncItemInput.set('');
+      this.newSyncItemAliasesInput.set('');
+      this.newSyncItemCategoriesInput.set('');
+    } catch (err) {
+      this.targetItemsError.set(this.formatError(err));
     }
-    this.newSyncItemInput.set('');
   }
 
-  removeSyncTargetItem(item: string): void {
-    const updated = this.syncTargetItems().filter((entry) => entry !== item);
-    this.syncTargetItems.set(updated);
-    this.dictionaryMatcher?.setAdditionalProducts(updated);
-    if (updated.length > 0) {
-      this.persistCarrefourSyncConfig();
+  startEditTargetItem(item: TargetItemDto): void {
+    this.editingTargetItemName.set(item.name);
+    this.editTargetItemAliases.set((item.aliases ?? []).join(', '));
+    this.editTargetItemCategories.set((item.categories ?? []).join(', '));
+    this.targetItemsError.set(null);
+  }
+
+  cancelEditTargetItem(): void {
+    this.editingTargetItemName.set(null);
+  }
+
+  async saveTargetItemEdit(name: string): Promise<void> {
+    if (!this.priceApi || typeof this.priceApi.updateTargetItem !== 'function') return;
+    this.targetItemsError.set(null);
+    const aliases = this.parseCommaList(this.editTargetItemAliases(), true);
+    const categories = this.parseCommaList(this.editTargetItemCategories(), false);
+
+    try {
+      const updatedItem = await firstValueFrom(
+        this.priceApi.updateTargetItem(name, { aliases, categories }),
+      );
+      const updated = this.targetItems().map((t) => (t.name === name ? updatedItem : t));
+      this.targetItems.set(updated);
+      this.dictionaryMatcher?.setTargetItems(updated);
+      this.editingTargetItemName.set(null);
+    } catch (err) {
+      this.targetItemsError.set(this.formatError(err));
     }
   }
 
-  resetSyncTargetItems(): void {
-    const defaults = [...DEFAULT_GROCERY_WORDS];
-    this.syncTargetItems.set(defaults);
-    this.dictionaryMatcher?.setAdditionalProducts(defaults);
-    this.persistCarrefourSyncConfig();
+  async removeSyncTargetItem(item: string): Promise<void> {
+    if (!this.priceApi || typeof this.priceApi.deleteTargetItem !== 'function') return;
+    this.targetItemsError.set(null);
+    try {
+      await firstValueFrom(this.priceApi.deleteTargetItem(item));
+      const updated = this.targetItems().filter((entry) => entry.name !== item);
+      this.targetItems.set(updated);
+      this.dictionaryMatcher?.setTargetItems(updated);
+      if (this.editingTargetItemName() === item) {
+        this.editingTargetItemName.set(null);
+      }
+    } catch (err) {
+      this.targetItemsError.set(this.formatError(err));
+    }
+  }
+
+  async loadOcrDictionaries(): Promise<void> {
+    if (!this.priceApi) return;
+    this.dictionaryAdminError.set(null);
+    try {
+      const [headers, quantities] = await Promise.all([
+        typeof this.priceApi.getHeaderDictionary === 'function'
+          ? firstValueFrom(this.priceApi.getHeaderDictionary())
+          : Promise.resolve([]),
+        typeof this.priceApi.getQuantityDictionary === 'function'
+          ? firstValueFrom(this.priceApi.getQuantityDictionary())
+          : Promise.resolve([]),
+      ]);
+      this.headerEntries.set(headers);
+      this.quantityEntries.set(quantities);
+      this.dictionaryMatcher?.setHeaderDictionary(headers);
+      this.dictionaryMatcher?.setQuantityDictionary(quantities);
+    } catch (err) {
+      this.dictionaryAdminError.set(this.formatError(err));
+    }
+  }
+
+  async saveHeaderEntry(): Promise<void> {
+    const category = this.newHeaderCategory().trim().toUpperCase();
+    const aliases = this.parseCommaList(this.newHeaderAliases(), true);
+    if (!category || aliases.length === 0 || !this.priceApi?.upsertHeaderDictionary) return;
+
+    this.dictionaryAdminError.set(null);
+    try {
+      const saved = await firstValueFrom(this.priceApi.upsertHeaderDictionary(category, aliases));
+      const next = [...this.headerEntries().filter((h) => h.category !== saved.category), saved].sort(
+        (a, b) => a.category.localeCompare(b.category),
+      );
+      this.headerEntries.set(next);
+      this.dictionaryMatcher?.setHeaderDictionary(next);
+      this.dictionarySync?.invalidateStaticCaches();
+      this.newHeaderCategory.set('');
+      this.newHeaderAliases.set('');
+    } catch (err) {
+      this.dictionaryAdminError.set(this.formatError(err));
+    }
+  }
+
+  async deleteHeaderEntry(category: string): Promise<void> {
+    if (!this.priceApi?.deleteHeaderDictionary) return;
+    this.dictionaryAdminError.set(null);
+    try {
+      await firstValueFrom(this.priceApi.deleteHeaderDictionary(category));
+      const next = this.headerEntries().filter((h) => h.category !== category);
+      this.headerEntries.set(next);
+      this.dictionaryMatcher?.setHeaderDictionary(next);
+      this.dictionarySync?.invalidateStaticCaches();
+    } catch (err) {
+      this.dictionaryAdminError.set(this.formatError(err));
+    }
+  }
+
+  async saveQuantityEntry(): Promise<void> {
+    const qty = Number(this.newQuantityValue());
+    const unit = this.newQuantityUnit().trim().toLowerCase() || 'kg';
+    const aliases = this.parseCommaList(this.newQuantityAliases(), true);
+    if (!Number.isFinite(qty) || qty <= 0 || aliases.length === 0 || !this.priceApi?.upsertQuantityDictionary) {
+      return;
+    }
+
+    this.dictionaryAdminError.set(null);
+    try {
+      const saved = await firstValueFrom(
+        this.priceApi.upsertQuantityDictionary(qty, unit, aliases),
+      );
+      const next = [...this.quantityEntries().filter((q) => q.quantity !== saved.quantity), saved].sort(
+        (a, b) => b.quantity - a.quantity,
+      );
+      this.quantityEntries.set(next);
+      this.dictionaryMatcher?.setQuantityDictionary(next);
+      this.dictionarySync?.invalidateStaticCaches();
+      this.newQuantityValue.set('');
+      this.newQuantityAliases.set('');
+    } catch (err) {
+      this.dictionaryAdminError.set(this.formatError(err));
+    }
+  }
+
+  async deleteQuantityEntry(quantity: number): Promise<void> {
+    if (!this.priceApi?.deleteQuantityDictionary) return;
+    this.dictionaryAdminError.set(null);
+    try {
+      await firstValueFrom(this.priceApi.deleteQuantityDictionary(quantity));
+      const next = this.quantityEntries().filter((q) => q.quantity !== quantity);
+      this.quantityEntries.set(next);
+      this.dictionaryMatcher?.setQuantityDictionary(next);
+      this.dictionarySync?.invalidateStaticCaches();
+    } catch (err) {
+      this.dictionaryAdminError.set(this.formatError(err));
+    }
   }
 
   hasTargetSyncItems(): boolean {
-    return this.syncTargetItems().length > 0;
+    return this.targetItems().length > 0;
+  }
+
+  private formatError(err: unknown): string {
+    if (err instanceof HttpErrorResponse) {
+      const apiMsg = (err.error as { message?: string; Message?: string } | null)?.message
+        ?? (err.error as { Message?: string } | null)?.Message;
+      return apiMsg || err.message;
+    }
+    if (err instanceof Error) {
+      return err.message;
+    }
+    return this.i18n.t('debug.carrefourSync.errorGeneric');
+  }
+
+  private parseCommaList(raw: string, uppercase: boolean): string[] {
+    return raw
+      .split(',')
+      .map((s) => (uppercase ? s.trim().toUpperCase() : s.trim().toLowerCase()))
+      .filter((s) => s.length > 0);
   }
 
   private buildCarrefourSyncOptions(): CarrefourSyncOptionsPayload {
-    const targetCategories: string[] = [];
-    if (this.syncMeat()) targetCategories.push('carnes-y-pescados');
-    if (this.syncProduce()) targetCategories.push('frutas-y-verduras');
-
     return {
       province: this.syncProvince(),
       targetItems: [...this.syncTargetItems()],
       maxResultsPerItem: Math.max(1, Math.min(50, Math.round(this.syncMaxResultsPerItem()))),
-      targetCategories,
+      targetCategories: [],
     };
   }
 
@@ -159,24 +355,11 @@ export class CarrefourSyncComponent implements OnInit, OnDestroy {
       if (config.province) {
         this.syncProvince.set(config.province);
       }
-      if (Array.isArray(config.targetItems) && config.targetItems.length > 0) {
-        const normalized = config.targetItems
-          .map((item) => item.trim().toUpperCase())
-          .filter((item) => item.length > 0);
-        if (normalized.length > 0) {
-          this.syncTargetItems.set(normalized);
-          this.dictionaryMatcher?.setAdditionalProducts(normalized);
-        }
-      }
       if (typeof config.maxResultsPerItem === 'number' && config.maxResultsPerItem >= 1) {
         this.syncMaxResultsPerItem.set(config.maxResultsPerItem);
       }
-      if (Array.isArray(config.targetCategories)) {
-        this.syncMeat.set(config.targetCategories.includes('carnes-y-pescados'));
-        this.syncProduce.set(config.targetCategories.includes('frutas-y-verduras'));
-      }
     } catch {
-      // Keep local dictionary defaults if backend config cannot be fetched
+      // Non-blocking: province & maxResultsPerItem keep UI selection
     }
   }
 

@@ -8,7 +8,11 @@ import { DetectorFilterService } from '../text-detection/detector/detector-filte
 import { RecognitionService } from '../text-detection/recognition/recognition.service';
 import { DetectorService } from '../text-detection/detector/detector.service';
 import { TrackerService } from '../text-detection/tracking/tracker.service';
-import { DictionaryMatcherService } from '../text-detection/dictionary/dictionary-matcher.service';
+import {
+  DictionaryMatcherService,
+  DictionaryPayload,
+} from '../text-detection/dictionary/dictionary-matcher.service';
+import { DictionarySyncService } from '../text-detection/dictionary/dictionary-sync.service';
 import { LineGroupingService } from '../text-detection/line-grouping/line-grouping.service';
 import { OfferExtractorService } from '../text-detection/offer-extraction/offer-extractor.service';
 import { LocationService } from '../location/location.service';
@@ -151,6 +155,7 @@ export class PipelineService {
     private readonly lineGroupingService: LineGroupingService,
     private readonly offerExtractorService: OfferExtractorService,
     @Optional() private readonly locationService?: LocationService,
+    @Optional() private readonly dictionarySync?: DictionarySyncService,
   ) {
     this.stages = [
       detector,
@@ -167,6 +172,11 @@ export class PipelineService {
   async initialize(): Promise<void> {
     this.locationService?.startTracking();
 
+    let dictionaryPayload: DictionaryPayload | undefined;
+    if (this.dictionarySync) {
+      dictionaryPayload = await this.dictionarySync.loadAll();
+    }
+
     if (typeof Worker !== 'undefined') {
       try {
         this.worker = new Worker(new URL('./pipeline.worker', import.meta.url), {
@@ -182,6 +192,9 @@ export class PipelineService {
         this.worker.postMessage({ type: 'INITIALIZE', id: requestId });
         await initPromise;
         this.isWorkerInitialized = true;
+        if (dictionaryPayload) {
+          this.worker.postMessage({ type: 'SET_DICTIONARY', payload: dictionaryPayload });
+        }
         return;
       } catch (err) {
         console.warn('Failed to initialize Web Worker pipeline. Falling back to main thread execution.', err);
@@ -193,6 +206,13 @@ export class PipelineService {
     // Main thread fallback (e.g. Node/Vitest test environment or unsupported Worker)
     for (const stage of this.stages) {
       await stage.initialize?.();
+    }
+  }
+
+  updateWorkerDictionaries(payload: Partial<DictionaryPayload>): void {
+    this.dictionary.setDictionaries(payload);
+    if (this.worker && this.isWorkerInitialized) {
+      this.worker.postMessage({ type: 'SET_DICTIONARY', payload });
     }
   }
 

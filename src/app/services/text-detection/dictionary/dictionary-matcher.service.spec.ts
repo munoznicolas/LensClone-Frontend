@@ -24,6 +24,10 @@ describe('DictionaryMatcherService', () => {
     });
 
     service = TestBed.inject(DictionaryMatcherService);
+    service.setTargetItems([
+      { name: 'MANZANA', aliases: ['MANZANA', 'MANZANAS'] },
+      { name: 'TOMATE', aliases: ['TOMATE', 'TOMATES'] },
+    ]);
   });
 
   it('should be created', () => {
@@ -53,8 +57,11 @@ describe('DictionaryMatcherService', () => {
     expect(state.detections[1].price).toBe('$1500');
   });
 
-  it('should match runtime additional products registered via setAdditionalProducts', () => {
-    service.setAdditionalProducts(['PALTA', 'ASADO']);
+  it('should match runtime products registered via setTargetItems', () => {
+    service.setTargetItems([
+      { name: 'PALTA', aliases: ['PALTA', 'PALTAS'] },
+      { name: 'ASADO', aliases: ['ASADO'] },
+    ]);
 
     const state: PipelineState = {
       detections: [

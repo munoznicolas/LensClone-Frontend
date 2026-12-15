@@ -72,6 +72,11 @@ addEventListener('message', async (event: MessageEvent) => {
     return;
   }
 
+  if (type === 'SET_DICTIONARY') {
+    dictionaryMatcher.setDictionaries(payload ?? {});
+    return;
+  }
+
   if (type === 'EXECUTE') {
     if (!isInitialized) {
       postMessage({ type: 'ERROR', id, error: 'Pipeline worker is not initialized yet' });

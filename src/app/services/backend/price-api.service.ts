@@ -39,6 +39,39 @@ export interface QueuedSubmission {
   queuedAt: string;
 }
 
+export interface TargetItemDto {
+  name: string;
+  aliases: string[];
+  categories: string[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface CreateTargetItemPayload {
+  name: string;
+  aliases?: string[];
+  categories?: string[];
+}
+
+export interface UpdateTargetItemPayload {
+  newName?: string;
+  aliases?: string[];
+  categories?: string[];
+}
+
+export interface HeaderDictionaryEntryDto {
+  category: string;
+  aliases: string[];
+  updatedAt?: string;
+}
+
+export interface QuantityDictionaryEntryDto {
+  quantity: number;
+  unit: string;
+  aliases: string[];
+  updatedAt?: string;
+}
+
 export interface CarrefourSyncOptionsPayload {
   province?: string;
   targetItems?: string[];
@@ -590,5 +623,91 @@ export class PriceApiService {
       localStorage.setItem('lensclone_device_id', id);
     }
     return id;
+  }
+
+  // --- Target Items & OCR Dictionaries CRUD ---
+
+  getTargetItems(): Observable<TargetItemDto[]> {
+    return this.http.get<TargetItemDto[]>(this.resolveBackendEndpoint('/api/v1/target-items'));
+  }
+
+  createTargetItem(payload: CreateTargetItemPayload): Observable<TargetItemDto> {
+    if (!this.auth.isAdmin()) {
+      return throwError(() => new Error('Admin access required.'));
+    }
+    return this.http.post<TargetItemDto>(this.resolveBackendEndpoint('/api/v1/target-items'), payload);
+  }
+
+  updateTargetItem(name: string, payload: UpdateTargetItemPayload): Observable<TargetItemDto> {
+    if (!this.auth.isAdmin()) {
+      return throwError(() => new Error('Admin access required.'));
+    }
+    return this.http.put<TargetItemDto>(
+      this.resolveBackendEndpoint(`/api/v1/target-items/${encodeURIComponent(name)}`),
+      payload,
+    );
+  }
+
+  deleteTargetItem(name: string): Observable<void> {
+    if (!this.auth.isAdmin()) {
+      return throwError(() => new Error('Admin access required.'));
+    }
+    return this.http.delete<void>(
+      this.resolveBackendEndpoint(`/api/v1/target-items/${encodeURIComponent(name)}`),
+    );
+  }
+
+  getHeaderDictionary(): Observable<HeaderDictionaryEntryDto[]> {
+    return this.http.get<HeaderDictionaryEntryDto[]>(
+      this.resolveBackendEndpoint('/api/v1/dictionaries/headers'),
+    );
+  }
+
+  upsertHeaderDictionary(category: string, aliases: string[]): Observable<HeaderDictionaryEntryDto> {
+    if (!this.auth.isAdmin()) {
+      return throwError(() => new Error('Admin access required.'));
+    }
+    return this.http.put<HeaderDictionaryEntryDto>(
+      this.resolveBackendEndpoint(`/api/v1/dictionaries/headers/${encodeURIComponent(category)}`),
+      { aliases },
+    );
+  }
+
+  deleteHeaderDictionary(category: string): Observable<void> {
+    if (!this.auth.isAdmin()) {
+      return throwError(() => new Error('Admin access required.'));
+    }
+    return this.http.delete<void>(
+      this.resolveBackendEndpoint(`/api/v1/dictionaries/headers/${encodeURIComponent(category)}`),
+    );
+  }
+
+  getQuantityDictionary(): Observable<QuantityDictionaryEntryDto[]> {
+    return this.http.get<QuantityDictionaryEntryDto[]>(
+      this.resolveBackendEndpoint('/api/v1/dictionaries/quantities'),
+    );
+  }
+
+  upsertQuantityDictionary(
+    quantity: number,
+    unit: string,
+    aliases: string[],
+  ): Observable<QuantityDictionaryEntryDto> {
+    if (!this.auth.isAdmin()) {
+      return throwError(() => new Error('Admin access required.'));
+    }
+    return this.http.put<QuantityDictionaryEntryDto>(
+      this.resolveBackendEndpoint(`/api/v1/dictionaries/quantities/${encodeURIComponent(String(quantity))}`),
+      { unit, aliases },
+    );
+  }
+
+  deleteQuantityDictionary(quantity: number): Observable<void> {
+    if (!this.auth.isAdmin()) {
+      return throwError(() => new Error('Admin access required.'));
+    }
+    return this.http.delete<void>(
+      this.resolveBackendEndpoint(`/api/v1/dictionaries/quantities/${encodeURIComponent(String(quantity))}`),
+    );
   }
 }

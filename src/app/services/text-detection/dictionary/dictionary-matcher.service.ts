@@ -1,8 +1,5 @@
 import { Injectable } from '@angular/core';
 import { WeightedLevenshteinService } from './weighted-levenshtein.service';
-import productsDictionary from './grocery-dictionary.json';
-import quantityDictionary from './quantity-dictionary.json';
-import headerDictionary from './header-dictionary.json';
 import { Detection } from '../types';
 import { PipelineStage, PipelineState } from '../../pipeline/pipeline-state';
 import { DEFAULT_PIPELINE_CONFIG, DictionaryConfig } from '../../pipeline/pipeline-config.types';
@@ -16,43 +13,90 @@ export interface Quantity {
 
 export interface QuantityDictionaryEntry {
   quantity: number;
-  unit: Unit;
+  unit: string;
   aliases: string[];
 }
 
-export const DEFAULT_GROCERY_WORDS: readonly string[] = Object.keys(productsDictionary);
+export interface HeaderDictionaryEntry {
+  category: string;
+  aliases: string[];
+}
+
+export interface TargetItemDictionaryEntry {
+  name: string;
+  aliases: string[];
+  categories?: string[];
+}
+
+export interface DictionaryPayload {
+  targetItems: readonly TargetItemDictionaryEntry[];
+  headers: readonly HeaderDictionaryEntry[];
+  quantities: readonly QuantityDictionaryEntry[];
+}
 
 @Injectable({
   providedIn: 'root',
 })
 export class DictionaryMatcherService implements PipelineStage {
   readonly name = 'dictionary';
-  private additionalProducts: Record<string, string[]> = {};
+  private productDictionary: Record<string, string[]> = {};
+  private headerDictionary: Record<string, string[]> = {};
+  private quantityDictionary: QuantityDictionaryEntry[] = [];
 
   constructor(private readonly levenshtein: WeightedLevenshteinService) {}
 
-  /**
-   * Registers extra canonical grocery words (e.g. from the admin-editable VTEX sync list)
-   * so the live OCR pipeline can infer them alongside the built-in dictionary.
-   */
-  setAdditionalProducts(words: readonly string[]): void {
+  setDictionaries(payload: Partial<DictionaryPayload>): void {
+    if (payload.targetItems) {
+      this.setTargetItems(payload.targetItems);
+    }
+    if (payload.headers) {
+      this.setHeaderDictionary(payload.headers);
+    }
+    if (payload.quantities) {
+      this.setQuantityDictionary(payload.quantities);
+    }
+  }
+
+  setTargetItems(items: readonly TargetItemDictionaryEntry[]): void {
     const next: Record<string, string[]> = {};
-    for (const raw of words) {
-      const canonical = this.normalize(raw);
-      if (canonical.length < 2 || canonical in productsDictionary) {
+    for (const item of items) {
+      const canonical = this.normalize(item.name);
+      if (canonical.length < 2) {
         continue;
       }
-      const plural = canonical.endsWith('S') ? canonical : `${canonical}S`;
-      next[canonical] = canonical === plural ? [canonical] : [canonical, plural];
+      const aliases = (item.aliases ?? [])
+        .map((a) => this.normalize(a))
+        .filter((a) => a.length >= 2);
+      if (!aliases.includes(canonical)) {
+        aliases.unshift(canonical);
+      }
+      next[canonical] = Array.from(new Set(aliases));
     }
-    this.additionalProducts = next;
+    this.productDictionary = next;
+  }
+
+  setHeaderDictionary(entries: readonly HeaderDictionaryEntry[]): void {
+    const next: Record<string, string[]> = {};
+    for (const entry of entries) {
+      const key = this.normalize(entry.category);
+      if (!key) continue;
+      next[key] = (entry.aliases ?? [])
+        .map((a) => this.normalize(a))
+        .filter((a) => a.length > 0);
+    }
+    this.headerDictionary = next;
+  }
+
+  setQuantityDictionary(entries: readonly QuantityDictionaryEntry[]): void {
+    this.quantityDictionary = entries.map((e) => ({
+      quantity: e.quantity,
+      unit: e.unit || 'kg',
+      aliases: (e.aliases ?? []).map((a) => a.trim().toUpperCase()).filter((a) => a.length > 0),
+    }));
   }
 
   getActiveProductDictionary(): Record<string, string[]> {
-    return {
-      ...productsDictionary,
-      ...this.additionalProducts,
-    };
+    return { ...this.productDictionary };
   }
 
   execute(state: PipelineState): void {
@@ -119,7 +163,7 @@ export class DictionaryMatcherService implements PipelineStage {
     let bestMatch: Quantity | undefined;
     let bestScore = 0;
 
-    for (const entry of quantityDictionary) {
+    for (const entry of this.quantityDictionary) {
       for (const alias of entry.aliases) {
         const score = this.levenshtein.similarity(normalizedText, alias);
 
@@ -188,7 +232,7 @@ export class DictionaryMatcherService implements PipelineStage {
   private matchHeader(normalizedText: string, config: DictionaryConfig): boolean {
     let bestScore = 0;
 
-    for (const aliases of Object.values(headerDictionary)) {
+    for (const aliases of Object.values(this.headerDictionary)) {
       for (const alias of aliases) {
         const score = this.levenshtein.similarity(normalizedText, alias);
         if (score > bestScore) {
