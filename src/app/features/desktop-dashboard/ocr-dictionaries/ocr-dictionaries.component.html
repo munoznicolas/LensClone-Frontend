@@ -1,0 +1,339 @@
+@if (authService.isAdmin()) {
+  <div class="dict-layout">
+    <!-- Left Column: Active Dictionaries (Products, Headers, Quantities) -->
+    <div class="dict-sidebar">
+      <section class="panel" data-testid="product-dictionary-section">
+        <div class="panel-header">
+          <h2>Product Keywords ({{ targetItems().length }})</h2>
+          <small class="dict-muted-note">Used by mobile OCR</small>
+        </div>
+
+        @if (targetItemsError(); as targetErr) {
+          <p class="dict-error" role="alert">{{ targetErr }}</p>
+        }
+
+        <div class="dict-form-stack">
+          <div class="dict-add-row">
+            <input
+              type="text"
+              class="dict-input"
+              aria-label="Product name"
+              [value]="newItemName()"
+              placeholder="Product (e.g. TOMATE)"
+              (input)="onTextSignalInput(newItemName, $event)"
+            />
+            <button
+              type="button"
+              class="dict-btn"
+              [disabled]="!newItemName().trim()"
+              (click)="addTargetItem()"
+            >
+              Save
+            </button>
+          </div>
+          <input
+            type="text"
+            class="dict-input"
+            aria-label="Product aliases"
+            [value]="newItemAliases()"
+            placeholder="Aliases (e.g. TOMATE, TOMATES)"
+            (input)="onTextSignalInput(newItemAliases, $event)"
+          />
+          @if (targetItems().length > 0) {
+            <input
+              type="search"
+              class="dict-input"
+              aria-label="Filter product keywords"
+              [value]="productSearch()"
+              placeholder="Filter active keywords..."
+              (input)="onTextSignalInput(productSearch, $event)"
+            />
+          }
+        </div>
+
+        @if (filteredTargetItems().length > 0) {
+          <div class="dict-chips">
+            @for (item of filteredTargetItems(); track item.name) {
+              <span class="dict-chip">
+                <button
+                  type="button"
+                  class="dict-chip-edit"
+                  [attr.title]="'Edit ' + item.name"
+                  (click)="startEditTargetItem(item)"
+                >
+                  {{ item.name }} ({{ item.aliases.length }})
+                </button>
+                <button
+                  type="button"
+                  class="dict-chip-remove"
+                  [attr.aria-label]="'Delete ' + item.name"
+                  (click)="removeTargetItem(item.name)"
+                >
+                  ×
+                </button>
+              </span>
+            }
+          </div>
+        } @else if (!targetItemsLoading()) {
+          <p class="dict-empty">No product keywords configured.</p>
+        }
+
+        @if (editingTargetItemName(); as editingName) {
+          <div class="dict-inline-edit-box">
+            <div class="dict-inline-edit-title">Editing {{ editingName }}</div>
+            <input
+              type="text"
+              class="dict-input"
+              aria-label="Edit product aliases"
+              [value]="editTargetItemAliases()"
+              placeholder="Aliases (comma-separated)"
+              (input)="onTextSignalInput(editTargetItemAliases, $event)"
+            />
+            <div class="dict-inline-edit-actions">
+              <button
+                type="button"
+                class="dict-btn dict-btn-primary"
+                (click)="saveTargetItemEdit(editingName)"
+              >
+                Save
+              </button>
+              <button type="button" class="dict-btn" (click)="cancelEditTargetItem()">
+                Cancel
+              </button>
+            </div>
+          </div>
+        }
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <h2>Headers & Quantities</h2>
+          <small class="dict-muted-note">Cached 7 days</small>
+        </div>
+
+        @if (dictionaryAdminError(); as dictErr) {
+          <p class="dict-error" role="alert">{{ dictErr }}</p>
+        }
+
+        <div class="dict-subsection">
+          <span class="dict-sublabel">Header keywords</span>
+          <div class="dict-form-stack">
+            <div class="dict-add-row">
+              <input
+                type="text"
+                class="dict-input"
+                [value]="newHeaderCategory()"
+                placeholder="Header (e.g. OFERTA)"
+                (input)="onTextSignalInput(newHeaderCategory, $event)"
+              />
+              <button
+                type="button"
+                class="dict-btn"
+                [disabled]="!newHeaderCategory().trim() || !newHeaderAliases().trim()"
+                (click)="saveHeaderEntry()"
+              >
+                Save
+              </button>
+            </div>
+            <input
+              type="text"
+              class="dict-input"
+              [value]="newHeaderAliases()"
+              placeholder="Aliases (e.g. OFERTA, PROMO)"
+              (input)="onTextSignalInput(newHeaderAliases, $event)"
+            />
+          </div>
+          @if (headerEntries().length > 0) {
+            <div class="dict-chips">
+              @for (h of headerEntries(); track h.category) {
+                <span class="dict-chip">
+                  <span>{{ h.category }} ({{ h.aliases.length }})</span>
+                  <button
+                    type="button"
+                    class="dict-chip-remove"
+                    (click)="deleteHeaderEntry(h.category)"
+                  >
+                    ×
+                  </button>
+                </span>
+              }
+            </div>
+          }
+        </div>
+
+        <div class="dict-subsection">
+          <span class="dict-sublabel">Quantity units</span>
+          <div class="dict-form-stack">
+            <div class="dict-add-row">
+              <input
+                type="number"
+                step="0.01"
+                min="0.01"
+                class="dict-input"
+                [value]="newQuantityValue()"
+                placeholder="Qty (e.g. 0.5)"
+                (input)="onTextSignalInput(newQuantityValue, $event)"
+              />
+              <input
+                type="text"
+                class="dict-input dict-unit-input"
+                [value]="newQuantityUnit()"
+                placeholder="Unit (kg)"
+                (input)="onTextSignalInput(newQuantityUnit, $event)"
+              />
+              <button
+                type="button"
+                class="dict-btn"
+                [disabled]="!newQuantityValue().trim() || !newQuantityAliases().trim()"
+                (click)="saveQuantityEntry()"
+              >
+                Save
+              </button>
+            </div>
+            <input
+              type="text"
+              class="dict-input"
+              [value]="newQuantityAliases()"
+              placeholder="Aliases (e.g. 1/2 KG, 500G)"
+              (input)="onTextSignalInput(newQuantityAliases, $event)"
+            />
+          </div>
+          @if (quantityEntries().length > 0) {
+            <div class="dict-chips">
+              @for (q of quantityEntries(); track q.quantity) {
+                <span class="dict-chip">
+                  <span>{{ q.quantity }} {{ q.unit }} ({{ q.aliases.length }})</span>
+                  <button
+                    type="button"
+                    class="dict-chip-remove"
+                    (click)="deleteQuantityEntry(q.quantity)"
+                  >
+                    ×
+                  </button>
+                </span>
+              }
+            </div>
+          }
+        </div>
+      </section>
+    </div>
+
+    <!-- Right Column: Wide Synced-Products Candidate Extractor -->
+    <app-admin-table
+      data-testid="candidates-workspace"
+      [title]="'Suggest from Synced Products (' + filteredCandidates().length + ')'"
+      [subtitle]="'Groups product variants (weights, packs, brands) into canonical OCR dictionary entries.'"
+      [searchValue]="candidatesSearch()"
+      searchPlaceholder="Filter candidates..."
+      [showSearch]="candidatesLoaded() && targetCandidates().length > 0"
+      [loading]="candidatesLoading()"
+      loadingText="Extracting candidates from synced products..."
+      [empty]="!candidatesLoaded() || filteredCandidates().length === 0"
+      [emptyText]="
+        !candidatesLoaded()
+          ? 'Click Extract candidates to analyze synced Carrefour products and review suggested dictionary terms.'
+          : 'No matching candidates found.'
+      "
+      [showPagination]="candidatesLoaded() && filteredCandidates().length > 0"
+      [page]="candidatesPage()"
+      [pageSize]="candidatesPageSize()"
+      [totalCount]="filteredCandidates().length"
+      [totalPages]="candidatesTotalPages()"
+      [itemCount]="pagedCandidates().length"
+      (searchChange)="onCandidatesSearchChange($event)"
+      (pageChange)="onCandidatesPageChange($event)"
+      (pageSizeChange)="onCandidatesPageSizeChange($event)"
+    >
+      <ng-container table-actions>
+        @if (candidatesLoaded() && targetCandidates().length > 0) {
+          <button
+            type="button"
+            class="dict-btn"
+            [disabled]="candidatesLoading() || candidatesImporting()"
+            (click)="toggleAllFilteredCandidates()"
+          >
+            {{ allFilteredCandidatesSelected() ? 'Deselect all' : 'Select all' }}
+          </button>
+          <button
+            type="button"
+            class="row-btn row-btn-primary"
+            [disabled]="candidatesImporting() || selectedCandidatesCount() === 0"
+            (click)="importSelectedCandidates()"
+          >
+            {{
+              candidatesImporting()
+                ? 'Importing...'
+                : 'Import (' + selectedCandidatesCount() + ')'
+            }}
+          </button>
+        }
+        <button
+          type="button"
+          class="dict-btn"
+          [disabled]="candidatesLoading() || candidatesImporting()"
+          (click)="loadTargetItemCandidates()"
+        >
+          {{
+            candidatesLoading()
+              ? 'Extracting...'
+              : candidatesLoaded()
+                ? 'Refresh'
+                : 'Extract candidates'
+          }}
+        </button>
+      </ng-container>
+
+      <tr table-head>
+        <th class="col-check"></th>
+        <th>Canonical Term</th>
+        <th>Aliases (comma-separated)</th>
+        <th class="col-actions">Sources</th>
+      </tr>
+
+      <ng-container table-body>
+        @for (cand of pagedCandidates(); track cand.name + '-' + $index) {
+          <tr [class.candidate-existing]="cand.alreadyInDictionary">
+            <td class="col-check">
+              <input
+                type="checkbox"
+                [checked]="cand.selected"
+                [disabled]="candidatesImporting()"
+                (change)="toggleCandidateSelected(cand)"
+              />
+            </td>
+            <td class="col-name">
+              <input
+                type="text"
+                class="inline-edit-input dict-name-input"
+                [value]="cand.name"
+                [disabled]="candidatesImporting()"
+                (input)="updateCandidateField(cand, 'name', $event)"
+              />
+              @if (cand.sampleProducts.length > 0) {
+                <div class="candidate-samples" [attr.title]="cand.sampleProducts.join('\n')">
+                  {{ cand.sampleProducts.join(' · ') }}
+                </div>
+              }
+            </td>
+            <td>
+              <input
+                type="text"
+                class="inline-edit-input"
+                [value]="cand.aliasesText"
+                placeholder="Aliases (comma-separated)"
+                [disabled]="candidatesImporting()"
+                (input)="updateCandidateField(cand, 'aliasesText', $event)"
+              />
+            </td>
+            <td class="col-actions">
+              <span class="candidate-badge">{{ cand.sourceCount }}×</span>
+              @if (cand.alreadyInDictionary) {
+                <span class="candidate-in-dict">in dict</span>
+              }
+            </td>
+          </tr>
+        }
+      </ng-container>
+    </app-admin-table>
+  </div>
+}

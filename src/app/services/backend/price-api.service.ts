@@ -59,6 +59,29 @@ export interface UpdateTargetItemPayload {
   categories?: string[];
 }
 
+export interface PagedSyncedProductsResponse {
+  items: SyncedProduct[];
+  page: number;
+  pageSize: number;
+  totalCount: number;
+  totalPages: number;
+}
+
+export interface TargetItemCandidateDto {
+  name: string;
+  aliases: string[];
+  categories: string[];
+  sourceCount: number;
+  sampleProducts: string[];
+  alreadyInDictionary: boolean;
+}
+
+export interface ImportTargetItemsResponse {
+  createdCount: number;
+  updatedCount: number;
+  items: TargetItemDto[];
+}
+
 export interface VtexCategoryDto {
   slug: string;
   name: string;
@@ -298,6 +321,28 @@ export class PriceApiService {
 
     const url = this.resolveBackendEndpoint('/api/v1/stores/products');
     return this.http.get<SyncedProduct[]>(url);
+  }
+
+  /**
+   * List synced catalog products with standard server-side pagination and optional search filter.
+   */
+  getSyncedProductsPaged(
+    page = 1,
+    pageSize = 25,
+    search = '',
+  ): Observable<PagedSyncedProductsResponse> {
+    if (!this.auth.isAdmin()) {
+      return throwError(() => new Error('Admin access required.'));
+    }
+
+    let url = this.resolveBackendEndpoint(
+      `/api/v1/stores/products/paged?page=${encodeURIComponent(String(page))}&pageSize=${encodeURIComponent(String(pageSize))}`,
+    );
+    const trimmed = search.trim();
+    if (trimmed) {
+      url += `&search=${encodeURIComponent(trimmed)}`;
+    }
+    return this.http.get<PagedSyncedProductsResponse>(url);
   }
 
   /**
@@ -666,6 +711,25 @@ export class PriceApiService {
 
   getTargetItems(): Observable<TargetItemDto[]> {
     return this.http.get<TargetItemDto[]>(this.resolveBackendEndpoint('/api/v1/target-items'));
+  }
+
+  getTargetItemCandidates(): Observable<TargetItemCandidateDto[]> {
+    if (!this.auth.isAdmin()) {
+      return throwError(() => new Error('Admin access required.'));
+    }
+    return this.http.get<TargetItemCandidateDto[]>(
+      this.resolveBackendEndpoint('/api/v1/target-items/candidates'),
+    );
+  }
+
+  importTargetItems(items: CreateTargetItemPayload[]): Observable<ImportTargetItemsResponse> {
+    if (!this.auth.isAdmin()) {
+      return throwError(() => new Error('Admin access required.'));
+    }
+    return this.http.post<ImportTargetItemsResponse>(
+      this.resolveBackendEndpoint('/api/v1/target-items/import'),
+      { items },
+    );
   }
 
   createTargetItem(payload: CreateTargetItemPayload): Observable<TargetItemDto> {

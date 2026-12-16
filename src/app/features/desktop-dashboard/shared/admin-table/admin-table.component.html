@@ -1,0 +1,89 @@
+<section class="panel admin-table-panel">
+  <div class="panel-header admin-table-header">
+    <div>
+      <h2>{{ title() }}</h2>
+      @if (subtitle(); as sub) {
+        <p class="admin-table-subtitle">{{ sub }}</p>
+      }
+    </div>
+    <div class="admin-table-toolbar">
+      @if (showSearch()) {
+        <input
+          type="search"
+          class="admin-table-search-input"
+          [value]="searchValue()"
+          [placeholder]="searchPlaceholder()"
+          (input)="onSearchInput($event)"
+        />
+      }
+      <ng-content select="[table-actions]" />
+    </div>
+  </div>
+
+  @if (notice(); as noticeMsg) {
+    <div class="admin-table-notice" role="status" aria-live="polite">{{ noticeMsg }}</div>
+  }
+
+  @if (error(); as errMsg) {
+    <div class="admin-table-error" role="alert">{{ errMsg }}</div>
+  }
+
+  @if (loading() && itemCount() === 0) {
+    <p class="admin-table-empty">{{ loadingText() }}</p>
+  } @else if (empty()) {
+    <p class="admin-table-empty">{{ emptyText() }}</p>
+  } @else {
+    <div class="admin-table-wrap">
+      <table class="admin-table">
+        <thead>
+          <ng-content select="[table-head]" />
+        </thead>
+        <tbody>
+          <ng-content select="[table-body]" />
+        </tbody>
+      </table>
+    </div>
+
+    @if (showPagination()) {
+      <div class="admin-table-pagination" data-testid="products-pagination">
+        <span class="admin-table-pagination-info">
+          {{ rangeStart() }}–{{ rangeEnd() }} / {{ totalCount() }}
+        </span>
+        <div class="admin-table-pagination-controls">
+          <label class="admin-table-page-size-label">
+            <span>Rows</span>
+            <select
+              class="admin-table-page-size-select"
+              [value]="pageSize()"
+              [disabled]="loading()"
+              (change)="onPageSizeSelect($event)"
+            >
+              @for (size of pageSizes(); track size) {
+                <option [value]="size" [selected]="size === pageSize()">{{ size }}</option>
+              }
+            </select>
+          </label>
+          <button
+            type="button"
+            class="row-btn"
+            [disabled]="loading() || page() <= 1"
+            (click)="goToPage(page() - 1)"
+          >
+            Prev
+          </button>
+          <span class="admin-table-page-indicator">
+            {{ page() }} / {{ totalPages() }}
+          </span>
+          <button
+            type="button"
+            class="row-btn"
+            [disabled]="loading() || page() >= totalPages()"
+            (click)="goToPage(page() + 1)"
+          >
+            Next
+          </button>
+        </div>
+      </div>
+    }
+  }
+</section>

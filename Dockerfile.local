@@ -9,4 +9,4 @@ COPY . .
 
 EXPOSE 4200
 
-CMD ["node", "scripts/ng-with-env.js", "serve", "--host", "0.0.0.0", "--port", "4200", "--proxy-config", "proxy.conf.docker.json"]
+CMD ["node", "scripts/ng-with-env.js", "serve", "--host", "0.0.0.0", "--port", "4200", "--poll", "1000", "--proxy-config", "proxy.conf.docker.json"]

@@ -52,6 +52,16 @@
           <span class="material-symbols-rounded">sync</span>
           <span>{{ i18n.t('dashboard.tab.dataSync') }}</span>
         </button>
+
+        <button
+          type="button"
+          class="nav-tab"
+          [class.active]="activeTab() === 'ocrDictionaries'"
+          (click)="setTab('ocrDictionaries')"
+        >
+          <span class="material-symbols-rounded">menu_book</span>
+          <span>{{ i18n.t('dashboard.tab.ocrDictionaries') }}</span>
+        </button>
       }
 
       <button
@@ -160,6 +170,14 @@
         @if (authService.isAdmin()) {
           <section class="tab-panel">
             <app-carrefour-sync />
+          </section>
+        }
+      }
+
+      @case ('ocrDictionaries') {
+        @if (authService.isAdmin()) {
+          <section class="tab-panel">
+            <app-ocr-dictionaries />
           </section>
         }
       }

@@ -156,253 +156,136 @@
       <div class="sync-error" role="alert">{{ err }}</div>
     }
   </section>
-
-  <!-- OCR Dictionaries (separate card) -->
-  <section class="panel ocr-dictionaries">
-    <div class="panel-header">
-      <h2>OCR Dictionaries</h2>
-      <small class="sync-muted-note">Cached 7 days</small>
-    </div>
-
-    @if (dictionaryAdminError(); as dictErr) {
-      <p class="sync-error">{{ dictErr }}</p>
-    }
-
-    <div class="sync-items-section">
-      <div class="sync-items-header">
-        <span class="sync-categories-label">Header keywords</span>
-      </div>
-      <div class="sync-form-stack">
-        <div class="sync-item-add-row">
-          <input
-            type="text"
-            class="sync-item-input"
-            [value]="newHeaderCategory()"
-            placeholder="Header (e.g. OFERTA)"
-            (input)="onTextSignalInput(newHeaderCategory, $event)"
-          />
-          <button
-            type="button"
-            class="sync-add-btn"
-            [disabled]="!newHeaderCategory().trim() || !newHeaderAliases().trim()"
-            (click)="saveHeaderEntry()"
-          >
-            Save
-          </button>
-        </div>
-        <input
-          type="text"
-          class="sync-item-input"
-          [value]="newHeaderAliases()"
-          placeholder="Aliases (e.g. OFERTA, PROMO)"
-          (input)="onTextSignalInput(newHeaderAliases, $event)"
-        />
-      </div>
-      @if (headerEntries().length > 0) {
-        <div class="sync-item-chips">
-          @for (h of headerEntries(); track h.category) {
-            <span class="sync-item-chip">
-              <span>{{ h.category }} ({{ h.aliases.length }})</span>
-              <button type="button" class="sync-chip-remove" (click)="deleteHeaderEntry(h.category)">
-                ×
-              </button>
-            </span>
-          }
-        </div>
-      }
-    </div>
-
-    <div class="sync-items-section">
-      <div class="sync-items-header">
-        <span class="sync-categories-label">Quantity units</span>
-      </div>
-      <div class="sync-form-stack">
-        <div class="sync-item-add-row">
-          <input
-            type="number"
-            step="0.01"
-            min="0.01"
-            class="sync-item-input"
-            [value]="newQuantityValue()"
-            placeholder="Qty (e.g. 0.5)"
-            (input)="onTextSignalInput(newQuantityValue, $event)"
-          />
-          <input
-            type="text"
-            class="sync-item-input sync-unit-input"
-            [value]="newQuantityUnit()"
-            placeholder="Unit (kg)"
-            (input)="onTextSignalInput(newQuantityUnit, $event)"
-          />
-          <button
-            type="button"
-            class="sync-add-btn"
-            [disabled]="!newQuantityValue().trim() || !newQuantityAliases().trim()"
-            (click)="saveQuantityEntry()"
-          >
-            Save
-          </button>
-        </div>
-        <input
-          type="text"
-          class="sync-item-input"
-          [value]="newQuantityAliases()"
-          placeholder="Aliases (e.g. 1/2 KG, 500G)"
-          (input)="onTextSignalInput(newQuantityAliases, $event)"
-        />
-      </div>
-      @if (quantityEntries().length > 0) {
-        <div class="sync-item-chips">
-          @for (q of quantityEntries(); track q.quantity) {
-            <span class="sync-item-chip">
-              <span>{{ q.quantity }} {{ q.unit }} ({{ q.aliases.length }})</span>
-              <button type="button" class="sync-chip-remove" (click)="deleteQuantityEntry(q.quantity)">
-                ×
-              </button>
-            </span>
-          }
-        </div>
-      }
-    </div>
-  </section>
   </div>
 
   <!-- Synced Products Management -->
-  <section class="panel synced-products">
-    <div class="panel-header">
-      <h2>{{ i18n.t('dataSync.products.title', { count: syncedProducts().length }) }}</h2>
-      <div class="products-toolbar">
-        <input
-          type="search"
-          class="products-search-input"
-          [value]="productsSearch()"
-          [placeholder]="i18n.t('dataSync.products.searchPlaceholder')"
-          (input)="onProductsSearchInput($event)"
-        />
-        <button
-          type="button"
-          class="sync-add-btn"
-          [disabled]="productsLoading() || deletingAllProducts()"
-          (click)="loadSyncedProducts()"
-        >
-          {{ i18n.t('dataSync.products.refresh') }}
-        </button>
-        <button
-          type="button"
-          class="row-btn row-btn-danger"
-          [disabled]="productsLoading() || deletingAllProducts() || syncedProducts().length === 0"
-          (click)="deleteAllProducts()"
-        >
-          {{ deletingAllProducts() ? 'Deleting...' : 'Delete all' }}
-        </button>
-      </div>
-    </div>
+  <app-admin-table
+    class="synced-products"
+    [title]="i18n.t('dataSync.products.title', { count: productsTotalCount() })"
+    [searchValue]="productsSearch()"
+    [searchPlaceholder]="i18n.t('dataSync.products.searchPlaceholder')"
+    [loading]="productsLoading()"
+    [loadingText]="i18n.t('dataSync.products.loading')"
+    [empty]="filteredSyncedProducts().length === 0"
+    [emptyText]="i18n.t('dataSync.products.empty')"
+    [notice]="productsNotice()"
+    [error]="productsError()"
+    [showPagination]="true"
+    [page]="productsPage()"
+    [pageSize]="productsPageSize()"
+    [totalCount]="productsTotalCount()"
+    [totalPages]="productsTotalPages()"
+    [itemCount]="syncedProducts().length"
+    [pageSizes]="productsPageSizes"
+    (searchChange)="onProductsSearchInput($event)"
+    (pageChange)="goToProductsPage($event)"
+    (pageSizeChange)="onProductsPageSizeChange($event)"
+  >
+    <ng-container table-actions>
+      <button
+        type="button"
+        class="sync-add-btn"
+        [disabled]="productsLoading() || deletingAllProducts()"
+        (click)="loadSyncedProducts()"
+      >
+        {{ i18n.t('dataSync.products.refresh') }}
+      </button>
+      <button
+        type="button"
+        class="row-btn row-btn-danger"
+        [disabled]="productsLoading() || deletingAllProducts() || syncedProducts().length === 0"
+        (click)="deleteAllProducts()"
+      >
+        {{ deletingAllProducts() ? 'Deleting...' : 'Delete all' }}
+      </button>
+    </ng-container>
 
-    @if (productsNotice(); as notice) {
-      <div class="products-notice" role="status" aria-live="polite">{{ notice }}</div>
-    }
+    <tr table-head>
+      <th>{{ i18n.t('dataSync.products.colProduct') }}</th>
+      <th>{{ i18n.t('dataSync.products.colCategory') }}</th>
+      <th>{{ i18n.t('dataSync.products.colBasePrice') }}</th>
+      <th>{{ i18n.t('dataSync.products.colUnit') }}</th>
+      <th class="col-actions">{{ i18n.t('dataSync.products.colActions') }}</th>
+    </tr>
 
-    @if (productsError(); as err) {
-      <div class="sync-error" role="alert">{{ err }}</div>
-    }
-
-    @if (productsLoading() && syncedProducts().length === 0) {
-      <p class="products-empty">{{ i18n.t('dataSync.products.loading') }}</p>
-    } @else if (filteredSyncedProducts().length === 0) {
-      <p class="products-empty">{{ i18n.t('dataSync.products.empty') }}</p>
-    } @else {
-      <div class="products-table-wrap">
-        <table class="products-table">
-          <thead>
-            <tr>
-              <th>{{ i18n.t('dataSync.products.colProduct') }}</th>
-              <th>{{ i18n.t('dataSync.products.colCategory') }}</th>
-              <th>{{ i18n.t('dataSync.products.colBasePrice') }}</th>
-              <th>{{ i18n.t('dataSync.products.colUnit') }}</th>
-              <th class="col-actions">{{ i18n.t('dataSync.products.colActions') }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (product of filteredSyncedProducts(); track product.productName) {
-              <tr>
-                <td class="product-name-cell">{{ product.productName }}</td>
-                @if (editingProductName() === product.productName) {
-                  <td>
-                    <input
-                      type="text"
-                      class="inline-edit-input"
-                      [value]="editCategory()"
-                      [disabled]="savingProduct()"
-                      (input)="onEditField(editCategory, $event)"
-                    />
-                  </td>
-                  <td>
-                    <input
-                      type="number"
-                      min="0.01"
-                      step="0.01"
-                      class="inline-edit-input inline-price-input"
-                      [value]="editBasePrice()"
-                      [disabled]="savingProduct()"
-                      (input)="onEditField(editBasePrice, $event)"
-                    />
-                  </td>
-                  <td>
-                    <input
-                      type="text"
-                      class="inline-edit-input inline-unit-input"
-                      [value]="editUnit()"
-                      [disabled]="savingProduct()"
-                      (input)="onEditField(editUnit, $event)"
-                    />
-                  </td>
-                  <td class="actions-cell">
-                    <button
-                      type="button"
-                      class="row-btn row-btn-primary"
-                      [disabled]="savingProduct()"
-                      (click)="saveEditProduct(product)"
-                    >
-                      {{ i18n.t('dataSync.products.save') }}
-                    </button>
-                    <button
-                      type="button"
-                      class="row-btn"
-                      [disabled]="savingProduct()"
-                      (click)="cancelEditProduct()"
-                    >
-                      {{ i18n.t('dataSync.products.cancel') }}
-                    </button>
-                  </td>
-                } @else {
-                  <td>{{ product.category }}</td>
-                  <td class="price-cell">${{ product.basePrice | number: '1.0-2' }}</td>
-                  <td>{{ product.unit || '—' }}</td>
-                  <td class="actions-cell">
-                    <button
-                      type="button"
-                      class="row-btn"
-                      [disabled]="deletingProductName() === product.productName"
-                      (click)="startEditProduct(product)"
-                    >
-                      {{ i18n.t('dataSync.products.edit') }}
-                    </button>
-                    <button
-                      type="button"
-                      class="row-btn row-btn-danger"
-                      [disabled]="deletingProductName() === product.productName"
-                      (click)="deleteProduct(product)"
-                    >
-                      {{ i18n.t('dataSync.products.delete') }}
-                    </button>
-                  </td>
-                }
-              </tr>
-            }
-          </tbody>
-        </table>
-      </div>
-    }
-  </section>
+    <ng-container table-body>
+      @for (product of filteredSyncedProducts(); track product.productName) {
+        <tr>
+          <td class="product-name-cell">{{ product.productName }}</td>
+          @if (editingProductName() === product.productName) {
+            <td>
+              <input
+                type="text"
+                class="inline-edit-input"
+                [value]="editCategory()"
+                [disabled]="savingProduct()"
+                (input)="onEditField(editCategory, $event)"
+              />
+            </td>
+            <td>
+              <input
+                type="number"
+                min="0.01"
+                step="0.01"
+                class="inline-edit-input inline-price-input"
+                [value]="editBasePrice()"
+                [disabled]="savingProduct()"
+                (input)="onEditField(editBasePrice, $event)"
+              />
+            </td>
+            <td>
+              <input
+                type="text"
+                class="inline-edit-input inline-unit-input"
+                [value]="editUnit()"
+                [disabled]="savingProduct()"
+                (input)="onEditField(editUnit, $event)"
+              />
+            </td>
+            <td class="actions-cell">
+              <button
+                type="button"
+                class="row-btn row-btn-primary"
+                [disabled]="savingProduct()"
+                (click)="saveEditProduct(product)"
+              >
+                {{ i18n.t('dataSync.products.save') }}
+              </button>
+              <button
+                type="button"
+                class="row-btn"
+                [disabled]="savingProduct()"
+                (click)="cancelEditProduct()"
+              >
+                {{ i18n.t('dataSync.products.cancel') }}
+              </button>
+            </td>
+          } @else {
+            <td>{{ product.category }}</td>
+            <td class="price-cell">${{ product.basePrice | number: '1.0-2' }}</td>
+            <td>{{ product.unit || '—' }}</td>
+            <td class="actions-cell">
+              <button
+                type="button"
+                class="row-btn"
+                [disabled]="deletingProductName() === product.productName"
+                (click)="startEditProduct(product)"
+              >
+                {{ i18n.t('dataSync.products.edit') }}
+              </button>
+              <button
+                type="button"
+                class="row-btn row-btn-danger"
+                [disabled]="deletingProductName() === product.productName"
+                (click)="deleteProduct(product)"
+              >
+                {{ i18n.t('dataSync.products.delete') }}
+              </button>
+            </td>
+          }
+        </tr>
+      }
+    </ng-container>
+  </app-admin-table>
   </div>
 }

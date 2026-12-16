@@ -150,6 +150,7 @@ export const ES_AR_TRANSLATIONS: Record<TranslationKey, string> = {
   'dashboard.tab.shoppingList': 'Presupuesto',
   'dashboard.tab.diagnostics': 'Diagnóstico',
   'dashboard.tab.dataSync': 'Sincronización',
+  'dashboard.tab.ocrDictionaries': 'Diccionarios OCR',
   'dashboard.tab.settings': 'Preferencias',
   'dashboard.gps.title': 'Configurar precisión de ubicación GPS',
   'dashboard.gps.precise': 'GPS: Preciso',

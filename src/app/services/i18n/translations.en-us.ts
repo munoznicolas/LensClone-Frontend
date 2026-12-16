@@ -145,6 +145,7 @@ export const EN_US_TRANSLATIONS = {
   'dashboard.tab.shoppingList': 'Shopping Budget',
   'dashboard.tab.diagnostics': 'Diagnostics',
   'dashboard.tab.dataSync': 'Data Sync',
+  'dashboard.tab.ocrDictionaries': 'OCR Dictionaries',
   'dashboard.tab.settings': 'Preferences',
   'dashboard.gps.title': 'Configure GPS Location Accuracy Mode',
   'dashboard.gps.precise': 'GPS: Precise',

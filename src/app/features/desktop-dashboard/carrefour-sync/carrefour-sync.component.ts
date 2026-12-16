@@ -21,11 +21,22 @@ import {
 import { DictionaryMatcherService } from '../../../services/text-detection/dictionary/dictionary-matcher.service';
 import { DictionarySyncService } from '../../../services/text-detection/dictionary/dictionary-sync.service';
 import { I18nService } from '../../../services/i18n/i18n.service';
+import { AdminTableComponent } from '../shared/admin-table/admin-table.component';
+
+export interface EditableTargetCandidate {
+  name: string;
+  aliasesText: string;
+  categories: string[];
+  sourceCount: number;
+  sampleProducts: string[];
+  alreadyInDictionary: boolean;
+  selected: boolean;
+}
 
 @Component({
   selector: 'app-carrefour-sync',
   standalone: true,
-  imports: [DecimalPipe],
+  imports: [DecimalPipe, AdminTableComponent],
   templateUrl: './carrefour-sync.component.html',
   styleUrl: './carrefour-sync.component.css',
 })
@@ -46,6 +57,13 @@ export class CarrefourSyncComponent implements OnInit, OnDestroy {
   readonly editTargetItemCategories = signal<string>('');
   readonly targetItemsError = signal<string | null>(null);
   readonly targetItemsLoading = signal<boolean>(false);
+  readonly candidatesOpen = signal<boolean>(false);
+  readonly candidatesLoading = signal<boolean>(false);
+  readonly candidatesImporting = signal<boolean>(false);
+  readonly targetCandidates = signal<EditableTargetCandidate[]>([]);
+  readonly selectedCandidatesCount = computed(
+    () => this.targetCandidates().filter((c) => c.selected).length,
+  );
 
   readonly headerEntries = signal<HeaderDictionaryEntryDto[]>([]);
   readonly newHeaderCategory = signal<string>('');
@@ -87,6 +105,22 @@ export class CarrefourSyncComponent implements OnInit, OnDestroy {
   // Synced products catalog management signals
   readonly syncedProducts = signal<SyncedProduct[]>([]);
   readonly productsSearch = signal<string>('');
+  readonly productsPage = signal<number>(1);
+  readonly productsPageSize = signal<number>(25);
+  readonly productsTotalCount = signal<number>(0);
+  readonly productsTotalPages = signal<number>(1);
+  readonly productsPageSizes = [10, 25, 50, 100];
+  readonly productsRangeStart = computed(() =>
+    this.productsTotalCount() === 0
+      ? 0
+      : (this.productsPage() - 1) * this.productsPageSize() + 1,
+  );
+  readonly productsRangeEnd = computed(() =>
+    Math.min(
+      this.productsTotalCount(),
+      (this.productsPage() - 1) * this.productsPageSize() + this.syncedProducts().length,
+    ),
+  );
   readonly productsLoading = signal<boolean>(false);
   readonly productsError = signal<string | null>(null);
   readonly productsNotice = signal<string | null>(null);
@@ -114,6 +148,7 @@ export class CarrefourSyncComponent implements OnInit, OnDestroy {
   private readonly dictionaryMatcher = inject(DictionaryMatcherService, { optional: true });
   private readonly dictionarySync = inject(DictionarySyncService, { optional: true });
   private syncStreamSub?: Subscription;
+  private productsSearchTimer?: ReturnType<typeof setTimeout>;
 
   async ngOnInit(): Promise<void> {
     if (!this.authService.isAdmin()) {
@@ -130,6 +165,10 @@ export class CarrefourSyncComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.stopSyncStream();
+    if (this.productsSearchTimer) {
+      clearTimeout(this.productsSearchTimer);
+      this.productsSearchTimer = undefined;
+    }
   }
 
   updateNumericSignal(target: ReturnType<typeof signal<number>>, event: Event): void {
@@ -240,6 +279,75 @@ export class CarrefourSyncComponent implements OnInit, OnDestroy {
       }
     } catch (err) {
       this.targetItemsError.set(this.formatError(err));
+    }
+  }
+
+  async loadTargetItemCandidates(): Promise<void> {
+    if (!this.priceApi || typeof this.priceApi.getTargetItemCandidates !== 'function') return;
+    this.candidatesLoading.set(true);
+    this.targetItemsError.set(null);
+    try {
+      const list = await firstValueFrom(this.priceApi.getTargetItemCandidates());
+      this.targetCandidates.set(
+        list.map((c) => ({
+          name: c.name,
+          aliasesText: (c.aliases ?? []).join(', '),
+          categories: c.categories ?? [],
+          sourceCount: c.sourceCount,
+          sampleProducts: c.sampleProducts ?? [],
+          alreadyInDictionary: c.alreadyInDictionary,
+          selected: !c.alreadyInDictionary,
+        })),
+      );
+      this.candidatesOpen.set(true);
+    } catch (err) {
+      this.targetItemsError.set(this.formatError(err));
+    } finally {
+      this.candidatesLoading.set(false);
+    }
+  }
+
+  dismissTargetCandidates(): void {
+    this.candidatesOpen.set(false);
+    this.targetCandidates.set([]);
+  }
+
+  toggleCandidateSelected(index: number): void {
+    this.targetCandidates.update((list) =>
+      list.map((c, idx) => (idx === index ? { ...c, selected: !c.selected } : c)),
+    );
+  }
+
+  updateCandidateField(index: number, field: 'name' | 'aliasesText', event: Event): void {
+    const value = (event.target as HTMLInputElement).value;
+    this.targetCandidates.update((list) =>
+      list.map((c, idx) => (idx === index ? { ...c, [field]: value } : c)),
+    );
+  }
+
+  async importSelectedCandidates(): Promise<void> {
+    if (!this.priceApi || typeof this.priceApi.importTargetItems !== 'function') return;
+    const selected = this.targetCandidates()
+      .filter((c) => c.selected && c.name.trim().length >= 2)
+      .map((c) => ({
+        name: c.name.trim().toUpperCase(),
+        aliases: this.parseCommaList(c.aliasesText, true),
+        categories: c.categories,
+      }));
+    if (selected.length === 0) return;
+
+    this.candidatesImporting.set(true);
+    this.targetItemsError.set(null);
+    try {
+      const res = await firstValueFrom(this.priceApi.importTargetItems(selected));
+      const sorted = [...res.items].sort((a, b) => a.name.localeCompare(b.name));
+      this.targetItems.set(sorted);
+      this.dictionaryMatcher?.setTargetItems(sorted);
+      this.dismissTargetCandidates();
+    } catch (err) {
+      this.targetItemsError.set(this.formatError(err));
+    } finally {
+      this.candidatesImporting.set(false);
     }
   }
 
@@ -721,19 +829,38 @@ export class CarrefourSyncComponent implements OnInit, OnDestroy {
   // --- Synced Products Management ---
 
   async loadSyncedProducts(): Promise<void> {
-    if (
-      !this.authService.isAdmin() ||
-      !this.priceApi ||
-      typeof this.priceApi.getSyncedProducts !== 'function'
-    ) {
+    if (!this.authService.isAdmin() || !this.priceApi) {
+      return;
+    }
+
+    const hasPaged = typeof this.priceApi.getSyncedProductsPaged === 'function';
+    const hasLegacy = typeof this.priceApi.getSyncedProducts === 'function';
+    if (!hasPaged && !hasLegacy) {
       return;
     }
 
     this.productsLoading.set(true);
     this.productsError.set(null);
     try {
-      const items = await firstValueFrom(this.priceApi.getSyncedProducts());
-      this.syncedProducts.set(items);
+      if (hasPaged) {
+        const res = await firstValueFrom(
+          this.priceApi.getSyncedProductsPaged(
+            this.productsPage(),
+            this.productsPageSize(),
+            this.productsSearch().trim(),
+          ),
+        );
+        this.syncedProducts.set(res.items);
+        this.productsPage.set(res.page);
+        this.productsPageSize.set(res.pageSize);
+        this.productsTotalCount.set(res.totalCount);
+        this.productsTotalPages.set(res.totalPages);
+      } else {
+        const items = await firstValueFrom(this.priceApi.getSyncedProducts());
+        this.syncedProducts.set(items);
+        this.productsTotalCount.set(items.length);
+        this.productsTotalPages.set(1);
+      }
     } catch {
       this.productsError.set(this.i18n.t('dataSync.products.loadError'));
     } finally {
@@ -741,8 +868,34 @@ export class CarrefourSyncComponent implements OnInit, OnDestroy {
     }
   }
 
-  onProductsSearchInput(event: Event): void {
-    this.productsSearch.set((event.target as HTMLInputElement).value);
+  onProductsSearchInput(event: Event | string): void {
+    const query = typeof event === 'string' ? event : (event.target as HTMLInputElement).value;
+    this.productsSearch.set(query);
+    this.productsPage.set(1);
+    if (this.productsSearchTimer) {
+      clearTimeout(this.productsSearchTimer);
+    }
+    this.productsSearchTimer = setTimeout(() => {
+      void this.loadSyncedProducts();
+    }, 250);
+  }
+
+  goToProductsPage(page: number): void {
+    const total = this.productsTotalPages();
+    const target = Math.max(1, Math.min(page, total));
+    if (target === this.productsPage()) return;
+    this.productsPage.set(target);
+    this.editingProductName.set(null);
+    void this.loadSyncedProducts();
+  }
+
+  onProductsPageSizeChange(event: Event | number): void {
+    const nextSize = typeof event === 'number' ? event : Number((event.target as HTMLSelectElement).value);
+    if (!Number.isFinite(nextSize) || nextSize < 1) return;
+    this.productsPageSize.set(nextSize);
+    this.productsPage.set(1);
+    this.editingProductName.set(null);
+    void this.loadSyncedProducts();
   }
 
   startEditProduct(product: SyncedProduct): void {
@@ -807,6 +960,7 @@ export class CarrefourSyncComponent implements OnInit, OnDestroy {
       this.syncedProducts.update((list) =>
         list.filter((item) => item.productName !== product.productName),
       );
+      this.productsTotalCount.update((c) => Math.max(0, c - 1));
       if (this.editingProductName() === product.productName) {
         this.editingProductName.set(null);
       }
@@ -816,6 +970,16 @@ export class CarrefourSyncComponent implements OnInit, OnDestroy {
           count: res.deletedObservations,
         }),
       );
+      if (
+        typeof this.priceApi.getSyncedProductsPaged === 'function' &&
+        (this.productsTotalPages() > 1 ||
+          (this.syncedProducts().length === 0 && this.productsPage() > 1))
+      ) {
+        if (this.syncedProducts().length === 0 && this.productsPage() > 1) {
+          this.productsPage.update((p) => p - 1);
+        }
+        await this.loadSyncedProducts();
+      }
     } catch {
       this.productsError.set(this.i18n.t('dataSync.products.deleteError'));
     } finally {
@@ -833,6 +997,9 @@ export class CarrefourSyncComponent implements OnInit, OnDestroy {
     try {
       const res = await firstValueFrom(this.priceApi.deleteAllSyncedProducts());
       this.syncedProducts.set([]);
+      this.productsPage.set(1);
+      this.productsTotalCount.set(0);
+      this.productsTotalPages.set(1);
       this.editingProductName.set(null);
       this.productsNotice.set(
         `Deleted ${res.deletedProducts} products and ${res.deletedObservations} observations.`,

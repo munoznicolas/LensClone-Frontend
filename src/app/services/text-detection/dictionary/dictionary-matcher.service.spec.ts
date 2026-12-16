@@ -131,4 +131,21 @@ describe('DictionaryMatcherService', () => {
     expect(state.detections[0].price).toBeUndefined();
     expect(state.detections[0].quantity).toBeUndefined();
   });
+
+  it('should return undefined canonicalText for alphabetic words not in the product dictionary', () => {
+    const state: PipelineState = {
+      detections: [
+        {
+          boundingBoxScore: 0.9,
+          boundingBox: { x: 0, y: 0, width: 10, height: 10 },
+          rawText: 'CHOCOLATE',
+        },
+      ],
+      processingTimeMs: 0,
+    };
+
+    service.execute(state);
+
+    expect(state.detections[0].canonicalText).toBeUndefined();
+  });
 });

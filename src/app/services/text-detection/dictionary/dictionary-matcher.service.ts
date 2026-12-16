@@ -221,11 +221,6 @@ export class DictionaryMatcherService implements PipelineStage {
       return bestCanonical;
     }
 
-    // Fallback: If no dictionary match was high enough, but cleanedText is an alphabetic word >= 3 letters, return cleanedText
-    if (/^[A-Z]{3,}$/.test(normalizedText)) {
-      return normalizedText;
-    }
-
     return undefined;
   }
 

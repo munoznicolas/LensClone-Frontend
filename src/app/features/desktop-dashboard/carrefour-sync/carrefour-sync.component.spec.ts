@@ -22,10 +22,13 @@ describe('CarrefourSyncComponent', () => {
     getCarrefourSyncConfig: ReturnType<typeof vi.fn>;
     saveCarrefourSyncConfig: ReturnType<typeof vi.fn>;
     getSyncedProducts: ReturnType<typeof vi.fn>;
+    getSyncedProductsPaged: ReturnType<typeof vi.fn>;
     updateSyncedProduct: ReturnType<typeof vi.fn>;
     deleteSyncedProduct: ReturnType<typeof vi.fn>;
     deleteAllSyncedProducts: ReturnType<typeof vi.fn>;
     getTargetItems: ReturnType<typeof vi.fn>;
+    getTargetItemCandidates: ReturnType<typeof vi.fn>;
+    importTargetItems: ReturnType<typeof vi.fn>;
     createTargetItem: ReturnType<typeof vi.fn>;
     updateTargetItem: ReturnType<typeof vi.fn>;
     deleteTargetItem: ReturnType<typeof vi.fn>;
@@ -73,6 +76,32 @@ describe('CarrefourSyncComponent', () => {
           },
         ]),
       ),
+      getSyncedProductsPaged: vi.fn().mockImplementation((page = 1, pageSize = 25) =>
+        of({
+          items: [
+            {
+              id: 'p1',
+              productName: 'TOMATE',
+              category: 'Produce',
+              basePrice: 2400,
+              unit: 'kg',
+              createdAt: '2026-12-01T10:00:00Z',
+            },
+            {
+              id: 'p2',
+              productName: 'ASADO',
+              category: 'Meat',
+              basePrice: 8900,
+              unit: 'kg',
+              createdAt: '2026-12-01T10:00:00Z',
+            },
+          ],
+          page,
+          pageSize,
+          totalCount: 2,
+          totalPages: 1,
+        }),
+      ),
       updateSyncedProduct: vi.fn().mockImplementation((payload) =>
         of({
           id: 'p1',
@@ -92,6 +121,8 @@ describe('CarrefourSyncComponent', () => {
           { name: 'PAPA', aliases: ['PAPA', 'PAPAS'], categories: ['frutas-y-verduras'] },
         ]),
       ),
+      getTargetItemCandidates: vi.fn().mockReturnValue(of([])),
+      importTargetItems: vi.fn().mockReturnValue(of({ createdCount: 0, updatedCount: 0, items: [] })),
       createTargetItem: vi.fn().mockImplementation((payload) =>
         of({
           name: payload.name,
@@ -417,5 +448,43 @@ describe('CarrefourSyncComponent', () => {
     expect(priceApiMock.setAllVtexCategoriesEnabled).not.toHaveBeenCalled();
     expect(component.allVtexCategoriesSelected()).toBe(false);
     expect(component.enabledVtexCategoriesCount()).toBe(0);
+  });
+
+  it('should paginate synced products using server-side paged endpoint', async () => {
+    priceApiMock.getSyncedProductsPaged.mockImplementation((page: number, pageSize: number) =>
+      of({
+        items: [
+          {
+            id: `p-${page}`,
+            productName: page === 1 ? 'ASADO' : 'TOMATE',
+            category: 'Food',
+            basePrice: 1000,
+            unit: 'kg',
+            createdAt: '2026-12-01T10:00:00Z',
+          },
+        ],
+        page,
+        pageSize,
+        totalCount: 30,
+        totalPages: 2,
+      }),
+    );
+
+    await component.loadSyncedProducts();
+    fixture.detectChanges();
+
+    const host = fixture.nativeElement as HTMLElement;
+    const pagination = host.querySelector('[data-testid="products-pagination"]');
+    expect(pagination).not.toBeNull();
+    expect(pagination?.textContent).toContain('1–1 / 30');
+    expect(pagination?.textContent).toContain('1 / 2');
+
+    component.goToProductsPage(2);
+    await Promise.resolve();
+    fixture.detectChanges();
+
+    expect(priceApiMock.getSyncedProductsPaged).toHaveBeenLastCalledWith(2, 25, '');
+    expect(component.productsPage()).toBe(2);
+    expect(component.syncedProducts()[0].productName).toBe('TOMATE');
   });
 });
