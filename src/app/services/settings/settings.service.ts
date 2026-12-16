@@ -1,6 +1,7 @@
 import { Injectable, signal } from '@angular/core';
 
 declare const __DEV_AUTH__: boolean | undefined;
+declare const __LOCAL_API_PROXY__: boolean | undefined;
 
 export interface AppSettings {
   timeWindowDays: number;
@@ -10,7 +11,11 @@ export interface AppSettings {
 }
 
 const SETTINGS_STORAGE_KEY = 'lensclone_app_settings';
-const LOCAL_BACKEND_API_URL = 'http://localhost:5278/api/v1/prices';
+const USE_LOCAL_API_PROXY =
+  typeof __LOCAL_API_PROXY__ !== 'undefined' && __LOCAL_API_PROXY__ === true;
+const LOCAL_BACKEND_API_URL = USE_LOCAL_API_PROXY
+  ? '/api/v1/prices'
+  : 'http://localhost:5278/api/v1/prices';
 const PROD_BACKEND_API_URL = 'https://d10oghpahlcf95.cloudfront.net/api/v1/prices';
 const IS_LOCAL_SERVE = typeof __DEV_AUTH__ !== 'undefined' && __DEV_AUTH__ === true;
 
